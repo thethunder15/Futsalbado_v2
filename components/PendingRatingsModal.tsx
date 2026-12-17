@@ -39,7 +39,7 @@ const PendingRatingsModal: React.FC<PendingRatingsModalProps> = ({ matches, curr
               </div>
               <div>
                 <h2 className="text-xl font-black text-gray-900 dark:text-white uppercase italic tracking-tight">Avaliações Pendentes</h2>
-                <p className="text-xs text-red-500 font-bold uppercase tracking-widest mt-1">Você precisa avaliar para jogar</p>
+                <p className="text-xs text-[#f16d22] font-bold uppercase tracking-widest mt-1">Ajude a equilibrar os próximos times</p>
               </div>
             </div>
             <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#2a2a2a] rounded-xl transition-colors">
@@ -56,8 +56,8 @@ const PendingRatingsModal: React.FC<PendingRatingsModalProps> = ({ matches, curr
               </div>
             ) : (
               <div className="space-y-4">
-                <p className="text-sm text-gray-600 dark:text-gray-400 font-medium mb-4 rounded-xl bg-red-50 dark:bg-red-900/10 p-4 border border-red-100 dark:border-red-900/20">
-                  Pendências bloqueiam sua inscrição em novos jogos. Por favor, avalie seus colegas nas partidas abaixo:
+                <p className="text-sm text-gray-600 dark:text-gray-400 font-medium mb-4 rounded-xl bg-orange-50 dark:bg-orange-900/10 p-4 border border-orange-100 dark:border-orange-900/20">
+                  Suas notas mantêm o sorteio da IA justo e equilibrado. Avalie seus colegas nas partidas abaixo:
                 </p>
                 
                 {matches.map(match => (

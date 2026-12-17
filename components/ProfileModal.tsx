@@ -27,11 +27,14 @@ const ProfileModal: React.FC<ProfileModalProps> = ({ user, onClose, onSave }) =>
   const [passwordError, setPasswordError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState('');
 
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleChangePassword = async () => {
     setPasswordError('');
     setPasswordSuccess('');
 
+    if (!currentPassword) {
+      setPasswordError('Informe sua senha atual.');
+      return;
+    }
     if (newPassword !== confirmPassword) {
       setPasswordError('As senhas não coincidem.');
       return;
@@ -86,8 +89,33 @@ const ProfileModal: React.FC<ProfileModalProps> = ({ user, onClose, onSave }) =>
     if (file) {
       const reader = new FileReader();
       reader.onloadend = () => {
-        setFormData({ ...formData, avatar: reader.result as string });
-        setShowImageOptions(false);
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const size = Math.min(img.width, img.height);
+          canvas.width = 256;
+          canvas.height = 256;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(
+              img,
+              (img.width - size) / 2,
+              (img.height - size) / 2,
+              size,
+              size,
+              0,
+              0,
+              256,
+              256
+            );
+            const compressed = canvas.toDataURL('image/jpeg', 0.75);
+            setFormData(prev => ({ ...prev, avatar: compressed }));
+          } else {
+            setFormData(prev => ({ ...prev, avatar: reader.result as string }));
+          }
+          setShowImageOptions(false);
+        };
+        img.src = reader.result as string;
       };
       reader.readAsDataURL(file);
     }
@@ -131,18 +159,18 @@ const ProfileModal: React.FC<ProfileModalProps> = ({ user, onClose, onSave }) =>
       const context = canvas.getContext('2d');
 
       if (context) {
-        // Garantir captura quadrada
+        // Garantir captura quadrada e compacta
         const size = Math.min(video.videoWidth, video.videoHeight);
-        canvas.width = 400;
-        canvas.height = 400;
+        canvas.width = 256;
+        canvas.height = 256;
 
         context.drawImage(
           video,
           (video.videoWidth - size) / 2, (video.videoHeight - size) / 2, size, size,
-          0, 0, 400, 400
+          0, 0, 256, 256
         );
 
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
         setFormData({ ...formData, avatar: dataUrl });
         stopCamera();
       }
@@ -339,7 +367,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({ user, onClose, onSave }) =>
                 </button>
 
                 {showChangePassword && (
-                  <form onSubmit={handleChangePassword} className="mt-3 space-y-3 bg-gray-50 dark:bg-[#1a1a1a] rounded-2xl p-4 animate-in slide-in-from-top-2">
+                  <div className="mt-3 space-y-3 bg-gray-50 dark:bg-[#1a1a1a] rounded-2xl p-4 animate-in slide-in-from-top-2">
                     {passwordError && (
                       <div className="bg-red-100 border border-red-400 text-red-700 px-3 py-2 rounded-xl text-xs font-bold">{passwordError}</div>
                     )}
@@ -353,7 +381,6 @@ const ProfileModal: React.FC<ProfileModalProps> = ({ user, onClose, onSave }) =>
                         <input
                           type={showCurrentPwd ? 'text' : 'password'}
                           placeholder="••••••"
-                          required
                           value={currentPassword}
                           onChange={e => setCurrentPassword(e.target.value)}
                           className="w-full px-4 py-3 pr-12 bg-white dark:bg-[#262626] border-2 border-gray-100 dark:border-[#333333] rounded-xl focus:ring-2 focus:ring-[#f16d22] outline-none transition text-gray-900 dark:text-white font-bold text-sm"
@@ -370,8 +397,6 @@ const ProfileModal: React.FC<ProfileModalProps> = ({ user, onClose, onSave }) =>
                         <input
                           type={showNewPwd ? 'text' : 'password'}
                           placeholder="••••••"
-                          required
-                          minLength={6}
                           value={newPassword}
                           onChange={e => setNewPassword(e.target.value)}
                           className="w-full px-4 py-3 pr-12 bg-white dark:bg-[#262626] border-2 border-gray-100 dark:border-[#333333] rounded-xl focus:ring-2 focus:ring-[#f16d22] outline-none transition text-gray-900 dark:text-white font-bold text-sm"
@@ -387,7 +412,6 @@ const ProfileModal: React.FC<ProfileModalProps> = ({ user, onClose, onSave }) =>
                       <input
                         type="password"
                         placeholder="••••••"
-                        required
                         value={confirmPassword}
                         onChange={e => setConfirmPassword(e.target.value)}
                         className="w-full px-4 py-3 bg-white dark:bg-[#262626] border-2 border-gray-100 dark:border-[#333333] rounded-xl focus:ring-2 focus:ring-[#f16d22] outline-none transition text-gray-900 dark:text-white font-bold text-sm"
@@ -395,13 +419,14 @@ const ProfileModal: React.FC<ProfileModalProps> = ({ user, onClose, onSave }) =>
                     </div>
 
                     <button
-                      type="submit"
+                      type="button"
+                      onClick={handleChangePassword}
                       disabled={passwordLoading}
                       className={`w-full py-3 bg-[#f16d22] text-white rounded-xl font-black uppercase italic text-xs shadow-lg hover:bg-[#d95d1b] transition-all ${passwordLoading ? 'opacity-50' : 'active:scale-95'}`}
                     >
                       {passwordLoading ? 'Salvando...' : '🔒 Confirmar Nova Senha'}
                     </button>
-                  </form>
+                  </div>
                 )}
               </div>
 

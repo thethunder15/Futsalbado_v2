@@ -1,7 +1,7 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { User, Match, PlayerEntry, TeamDraft } from './types';
-import Login from './components/Login';
+import Login, { PendingInviteInfo } from './components/Login';
 import Navbar from './components/Navbar';
 import MatchCard from './components/MatchCard';
 import MatchModal from './components/MatchModal';
@@ -48,6 +48,28 @@ const App: React.FC = () => {
     return (saved as 'light' | 'dark') || 'light';
   });
   const [toast, setToast] = useState<{ message: string, visible: boolean }>({ message: '', visible: false });
+  const [highlightedMatchId, setHighlightedMatchId] = useState<string | null>(null);
+  const [pendingInvite, setPendingInvite] = useState<PendingInviteInfo | null>(() => {
+    try {
+      const hash = window.location.hash;
+      if (hash.startsWith('#invite=')) {
+        const raw = hash.slice('#invite='.length);
+        const [matchIdPart, rest] = raw.split('&');
+        const params = new URLSearchParams(rest || '');
+        const inviterId = params.get('by') || undefined;
+        if (matchIdPart) {
+          const info: PendingInviteInfo = { matchId: matchIdPart.trim(), inviterId };
+          sessionStorage.setItem('futsalbado_pending_invite', JSON.stringify(info));
+          return info;
+        }
+      }
+      const saved = sessionStorage.getItem('futsalbado_pending_invite');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const realtimeTimerRef = useRef<number | null>(null);
 
   // Helper para limpar sorteio caso o elenco mude
   const clearMatchDraft = async (matchId: string) => {
@@ -68,17 +90,6 @@ const App: React.FC = () => {
   }, [searchQuery]);
   const formatMatchData = (matchesData: any[], userMap: Record<string, User>) => {
     return (matchesData || []).map((m: any) => {
-      const players: PlayerEntry[] = (m.match_players || []).map((mp: any) => {
-        const u = mp.users;
-        if (u) userMap[u.id] = u;
-        return {
-          userId: mp.user_id,
-          name: u?.name || 'Desconhecido',
-          status: mp.status,
-          joinedAt: new Date(mp.joined_at).getTime()
-        };
-      });
-
       let draftRaw = null;
       if (m.team_drafts) {
         draftRaw = Array.isArray(m.team_drafts) ? (m.team_drafts.length > 0 ? m.team_drafts[0] : null) : m.team_drafts;
@@ -96,6 +107,7 @@ const App: React.FC = () => {
         time: (m.time || '00:00:00').substring(0, 5),
         location: m.location,
         locationUri: m.location_uri,
+        pixKey: m.pix_key || '',
         maxPlayers: m.max_players,
         pricePerPlayer: Number(m.price_per_player),
         players: (m.match_players || []).map((mp: any) => {
@@ -108,7 +120,10 @@ const App: React.FC = () => {
             rating: user?.rating || 3,
             weight: user?.weight || 75,
             status: mp.status,
-            joinedAt: mp.joined_at
+            paid: Boolean(mp.paid),
+            isGuest: Boolean(mp.is_guest),
+            invitedBy: mp.invited_by || undefined,
+            joinedAt: new Date(mp.joined_at).getTime()
           };
         }),
         organizerId: m.organizer_id,
@@ -124,6 +139,7 @@ const App: React.FC = () => {
   const fetchUsersByIds = async (userIds: string[]) => {
     if (userIds.length === 0) return {};
     try {
+      // Não buscamos a coluna avatar em lote pois há fotos legadas muito pesadas (até 8MB em base64)
       const { data, error } = await supabase
         .from('users')
         .select('id, name, phone, position, rating, weight, "isAdmin"')
@@ -137,14 +153,14 @@ const App: React.FC = () => {
           id: u.id,
           name: u.name,
           phone: u.phone,
-          avatar: `https://api.dicebear.com/7.x/pixel-art/svg?seed=${u.id}`,
+          avatar: allUsers[u.id]?.avatar || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${u.id}`,
           position: u.position,
           rating: u.rating,
           weight: u.weight,
           isAdmin: u.isAdmin
         };
       });
-      setAllUsers(userMap);
+      setAllUsers(prev => ({ ...prev, ...userMap }));
       return userMap;
     } catch (error) {
       console.error('Erro ao buscar usuários específicos:', error);
@@ -158,7 +174,8 @@ const App: React.FC = () => {
       const { data, error } = await supabase
         .from('users')
         .select('id, name, phone, position, rating, weight, "isAdmin"')
-        .limit(100); // Limite de segurança para o ranking
+        .order('rating', { ascending: false })
+        .limit(200); // Suporta toda a base atual com folga
       
       if (error) throw error;
       
@@ -168,14 +185,14 @@ const App: React.FC = () => {
           id: u.id,
           name: u.name,
           phone: u.phone,
-          avatar: `https://api.dicebear.com/7.x/pixel-art/svg?seed=${u.id}`,
+          avatar: allUsers[u.id]?.avatar || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${u.id}`,
           position: u.position,
           rating: u.rating,
           weight: u.weight,
           isAdmin: u.isAdmin
         };
       });
-      setAllUsers(userMap);
+      setAllUsers(prev => ({ ...prev, ...userMap }));
       return userMap;
     } catch (error) {
       console.error('Erro ao buscar todos os usuários:', error);
@@ -196,9 +213,7 @@ const App: React.FC = () => {
         .select(`
           *,
           team_drafts (*),
-          match_players (
-            match_id, user_id, status, joined_at
-          )
+          match_players (*)
         `)
         .eq('status', 'open')
         .order('date', { ascending: true });
@@ -237,9 +252,7 @@ const App: React.FC = () => {
         .select(`
           *,
           team_drafts (*),
-          match_players (
-            match_id, user_id, status, joined_at
-          )
+          match_players (*)
         `)
         .eq('status', 'finished')
         .order('date', { ascending: false });
@@ -305,14 +318,50 @@ const App: React.FC = () => {
       const ratedMatchIds = new Set(userRatings?.map(r => r.match_id) || []);
 
       // 3. Filtrar apenas as partidas ainda não avaliadas
-      const pendingMatches = finishedMatchesUserPlayed
-        .filter(m => !ratedMatchIds.has(m.id))
-        .map((m: any) => ({
-          ...m,
-          locationUri: m.location_uri,
-          pricePerPlayer: Number(m.price_per_player),
-          players: [] // Não precisamos dos jogadores aqui, ou podemos buscar se necessário
-        }));
+      const unratedMatches = finishedMatchesUserPlayed.filter(m => !ratedMatchIds.has(m.id));
+      if (unratedMatches.length === 0) {
+        setPendingMatchesToRate([]);
+        return;
+      }
+
+      // 4. Buscar os jogadores confirmados dessas partidas pendentes para o modal de avaliação funcionar
+      const unratedMatchIds = unratedMatches.map((m: any) => m.id);
+      const { data: playersData, error: playersError } = await supabase
+        .from('match_players')
+        .select('*')
+        .in('match_id', unratedMatchIds)
+        .eq('status', 'confirmado');
+
+      if (playersError) throw playersError;
+
+      const userIds = Array.from(new Set((playersData || []).map((mp: any) => mp.user_id)));
+      const userMap = await fetchUsersByIds(userIds);
+
+      const playersByMatch: Record<string, PlayerEntry[]> = {};
+      (playersData || []).forEach((mp: any) => {
+        const u = userMap[mp.user_id];
+        if (!playersByMatch[mp.match_id]) playersByMatch[mp.match_id] = [];
+        playersByMatch[mp.match_id].push({
+          userId: mp.user_id,
+          name: u?.name || 'Jogador',
+          avatar: u?.avatar || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${mp.user_id}`,
+          position: u?.position || 'Meio',
+          rating: u?.rating || 3,
+          weight: u?.weight || 75,
+          status: mp.status,
+          joinedAt: new Date(mp.joined_at).getTime()
+        });
+      });
+
+      const pendingMatches = unratedMatches.map((m: any) => ({
+        ...m,
+        locationUri: m.location_uri,
+        pixKey: m.pix_key || '',
+        maxPlayers: m.max_players,
+        pricePerPlayer: Number(m.price_per_player),
+        organizerId: m.organizer_id,
+        players: playersByMatch[m.id] || []
+      }));
 
       setPendingMatchesToRate(pendingMatches);
     } catch (error) {
@@ -335,10 +384,32 @@ const App: React.FC = () => {
       const savedUser = localStorage.getItem('futsalbado_user');
 
       if (session && savedUser) {
-        // Usuário está logado no Supabase E tem dados locais
-        const user = JSON.parse(savedUser);
-        setCurrentUser(user);
-        setAllUsers(prev => ({ ...prev, [user.id]: user }));
+        // Carrega imediatamente do cache local e sincroniza com o banco para pegar rating/admin/avatar atualizados
+        const localUser = JSON.parse(savedUser);
+        setCurrentUser(localUser);
+        setAllUsers(prev => ({ ...prev, [localUser.id]: localUser }));
+
+        const { data: freshUser } = await supabase
+          .from('users')
+          .select('id, name, phone, position, rating, weight, "isAdmin"')
+          .eq('id', session.user.id)
+          .single();
+
+        if (freshUser) {
+          const syncedUser: User = {
+            id: freshUser.id,
+            name: freshUser.name,
+            phone: freshUser.phone,
+            avatar: localUser.avatar || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${freshUser.id}`,
+            rating: freshUser.rating,
+            position: freshUser.position,
+            weight: freshUser.weight,
+            isAdmin: freshUser.isAdmin
+          };
+          setCurrentUser(syncedUser);
+          setAllUsers(prev => ({ ...prev, [syncedUser.id]: syncedUser }));
+          localStorage.setItem('futsalbado_user', JSON.stringify(syncedUser));
+        }
       } else if (savedUser) {
         // Tem dados locais mas a sessão do Supabase expirou/não existe
         console.warn('Sessão do Supabase expirada ou inexistente. Forçando logout local.');
@@ -352,6 +423,171 @@ const App: React.FC = () => {
 
     checkSession();
   }, []);
+
+  // Atualização em tempo real via Supabase Realtime
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const scheduleRefresh = () => {
+      if (realtimeTimerRef.current) {
+        window.clearTimeout(realtimeTimerRef.current);
+      }
+      realtimeTimerRef.current = window.setTimeout(() => {
+        fetchMatches();
+      }, 400);
+    };
+
+    const channel = supabase
+      .channel('futsalbado-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'match_players' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'team_drafts' }, scheduleRefresh)
+      .subscribe();
+
+    return () => {
+      if (realtimeTimerRef.current) window.clearTimeout(realtimeTimerRef.current);
+      supabase.removeChannel(channel);
+    };
+  }, [currentUser?.id]);
+
+  // Escuta mudanças de hash (#invite=...) mesmo sem recarregar a página
+  useEffect(() => {
+    const onHashChange = () => {
+      const hash = window.location.hash;
+      if (hash.startsWith('#invite=')) {
+        const raw = hash.slice('#invite='.length);
+        const [matchIdPart, rest] = raw.split('&');
+        const params = new URLSearchParams(rest || '');
+        const inviterId = params.get('by') || undefined;
+        if (matchIdPart) {
+          const info: PendingInviteInfo = { matchId: matchIdPart.trim(), inviterId };
+          sessionStorage.setItem('futsalbado_pending_invite', JSON.stringify(info));
+          setPendingInvite(info);
+        }
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Carrega detalhes do convite (título da partida e nome de quem convidou) para exibir no Login/Cadastro
+  useEffect(() => {
+    if (!pendingInvite || (pendingInvite.matchTitle && (!pendingInvite.inviterId || pendingInvite.inviterName))) return;
+    const loadInviteDetails = async () => {
+      try {
+        const [{ data: matchRow }, inviterRes] = await Promise.all([
+          supabase.from('matches').select('title').eq('id', pendingInvite.matchId).single(),
+          pendingInvite.inviterId
+            ? supabase.from('users').select('name').eq('id', pendingInvite.inviterId).single()
+            : Promise.resolve({ data: null }),
+        ]);
+        setPendingInvite(prev =>
+          prev
+            ? {
+                ...prev,
+                matchTitle: matchRow?.title || prev.matchTitle,
+                inviterName: (inviterRes as any)?.data?.name || prev.inviterName,
+              }
+            : null
+        );
+      } catch (err) {
+        console.warn('Não foi possível carregar detalhes do convite:', err);
+      }
+    };
+    loadInviteDetails();
+  }, [pendingInvite?.matchId, pendingInvite?.inviterId]);
+
+  // Processa automaticamente o convite assim que o usuário estiver logado
+  useEffect(() => {
+    if (!currentUser || !pendingInvite) return;
+
+    const acceptInvite = async () => {
+      const invite = pendingInvite;
+      // Limpa imediatamente para evitar execução duplicada
+      setPendingInvite(null);
+      sessionStorage.removeItem('futsalbado_pending_invite');
+      if (window.location.hash.startsWith('#invite=')) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+
+      try {
+        const { data: matchRow, error: matchErr } = await supabase
+          .from('matches')
+          .select('id, title, max_players, status, match_players(user_id, status)')
+          .eq('id', invite.matchId)
+          .single();
+
+        if (matchErr || !matchRow) {
+          showToast('Partida do convite não encontrada.');
+          return;
+        }
+        if (matchRow.status === 'finished') {
+          showToast('Esta pelada já foi finalizada.');
+          return;
+        }
+
+        const existingPlayers = (matchRow as any).match_players || [];
+        if (existingPlayers.some((p: any) => p.user_id === currentUser.id)) {
+          showToast(`Você já está na lista de "${matchRow.title}"! ⚽`);
+          setHighlightedMatchId(matchRow.id);
+          return;
+        }
+
+        const confirmedCount = existingPlayers.filter((p: any) => p.status === 'confirmado').length;
+        const isFull = confirmedCount >= matchRow.max_players;
+        const newStatus = isFull ? 'pendente' : 'confirmado';
+
+        const { error: insertErr } = await supabase
+          .from('match_players')
+          .insert([{
+            match_id: matchRow.id,
+            user_id: currentUser.id,
+            status: newStatus,
+            is_guest: true,
+            invited_by: invite.inviterId && invite.inviterId !== currentUser.id ? invite.inviterId : null,
+          }]);
+
+        if (insertErr && insertErr.code !== '23505') throw insertErr;
+
+        if (!isFull) {
+          await clearMatchDraft(matchRow.id);
+          showToast(`Convite aceito! Você está confirmado em "${matchRow.title}"! 🎟️⚽`);
+        } else {
+          showToast(`Partida lotada! Você entrou na lista de espera de "${matchRow.title}". ⏳`);
+        }
+        setHighlightedMatchId(matchRow.id);
+        fetchMatches();
+      } catch (err) {
+        console.error('Erro ao aceitar convite:', err);
+        showToast('Não foi possível confirmar automaticamente pelo convite.');
+      }
+    };
+
+    acceptInvite();
+  }, [currentUser?.id, pendingInvite?.matchId]);
+
+  // Suporte a deep link compartilhado: /#match=<id>
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash.startsWith('#match=') || matches.length === 0) return;
+
+    const targetId = hash.replace('#match=', '').trim();
+    if (!targetId) return;
+
+    const exists = matches.some(m => m.id === targetId);
+    if (!exists) return;
+
+    setHighlightedMatchId(targetId);
+    setTimeout(() => {
+      const el = document.getElementById(`match-${targetId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 150);
+
+    const clearTimer = setTimeout(() => setHighlightedMatchId(null), 5000);
+    return () => clearTimeout(clearTimer);
+  }, [matches]);
 
   useEffect(() => {
     const root = window.document.documentElement;
@@ -414,7 +650,12 @@ const App: React.FC = () => {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch (err) {
+      console.error('Erro ao encerrar sessão no Supabase:', err);
+    }
     setCurrentUser(null);
     setHistoryMatches([]);
     setPendingMatchesToRate([]);
@@ -425,38 +666,53 @@ const App: React.FC = () => {
   const handleSaveMatch = async (matchData: Partial<Match>) => {
     if (!currentUser || currentUser.id.startsWith('guest_')) return;
 
+    const basePayload: Record<string, any> = {
+      title: matchData.title || 'Novo Jogo',
+      date: matchData.date || '',
+      time: matchData.time || '',
+      location: matchData.location || '',
+      location_uri: matchData.locationUri || '',
+      max_players: matchData.maxPlayers || 10,
+      price_per_player: matchData.pricePerPlayer ?? 0,
+      description: matchData.description || ''
+    };
+
+    const payloadWithPix = matchData.pixKey !== undefined
+      ? { ...basePayload, pix_key: matchData.pixKey || null }
+      : basePayload;
+
     try {
       if (editingMatch) {
-        const { error } = await supabase
+        let { error } = await supabase
           .from('matches')
-          .update({
-            title: matchData.title,
-            date: matchData.date,
-            time: matchData.time,
-            location: matchData.location,
-            location_uri: matchData.locationUri,
-            max_players: matchData.maxPlayers,
-            price_per_player: matchData.pricePerPlayer,
-            description: matchData.description
-          })
+          .update(payloadWithPix)
           .eq('id', editingMatch.id);
+
+        if (error && (error.code === 'PGRST204' || error.code === '42703')) {
+          // Coluna pix_key ainda não aplicada no banco de produção — salva sem pix_key
+          const retry = await supabase.from('matches').update(basePayload).eq('id', editingMatch.id);
+          error = retry.error;
+          if (!error && matchData.pixKey) {
+            showToast('Pelada atualizada! Aplique a migration 00012 para salvar a chave Pix.');
+          }
+        }
 
         if (error) throw error;
         showToast('Pelada atualizada com sucesso! ✏️');
       } else {
-        const { error } = await supabase
+        let { error } = await supabase
           .from('matches')
-          .insert([{
-            title: matchData.title || 'Novo Jogo',
-            date: matchData.date || '',
-            time: matchData.time || '',
-            location: matchData.location || '',
-            location_uri: matchData.locationUri || '',
-            max_players: matchData.maxPlayers || 10,
-            price_per_player: matchData.pricePerPlayer || 0,
-            organizer_id: currentUser.id,
-            description: matchData.description || ''
-          }]);
+          .insert([{ ...payloadWithPix, organizer_id: currentUser.id }]);
+
+        if (error && (error.code === 'PGRST204' || error.code === '42703')) {
+          const retry = await supabase
+            .from('matches')
+            .insert([{ ...basePayload, organizer_id: currentUser.id }]);
+          error = retry.error;
+          if (!error && matchData.pixKey) {
+            showToast('Pelada criada! Aplique a migration 00012 para habilitar a chave Pix.');
+          }
+        }
 
         if (error) throw error;
         showToast('Pelada convocada! Bora pro jogo! ⚽');
@@ -518,10 +774,15 @@ const App: React.FC = () => {
     const match = matches.find(m => m.id === matchId);
     if (!match) return;
 
-    const isAlreadyIn = match.players.some(p => p.userId === currentUser.id);
+    const existingEntry = match.players.find(p => p.userId === currentUser.id);
+    const confirmedPlayers = match.players.filter(p => p.status === 'confirmado');
+    const waitlistPlayers = match.players
+      .filter(p => p.status === 'pendente')
+      .sort((a, b) => Number(a.joinedAt) - Number(b.joinedAt));
 
     try {
-      if (isAlreadyIn) {
+      if (existingEntry) {
+        const wasConfirmed = existingEntry.status === 'confirmado';
         const { error } = await supabase
           .from('match_players')
           .delete()
@@ -529,29 +790,41 @@ const App: React.FC = () => {
           .eq('user_id', currentUser.id);
 
         if (error) throw error;
-        await clearMatchDraft(matchId);
-        showToast('Presença cancelada. Que pena! ❌');
-        fetchMatches(); // Recarregar após sair
-      } else {
-        // [REMOVIDO] A restrição de bloqueio baseada em avaliações pendentes foi retirada a pedido do usuário.
-        // O código agora apenas valida se a partida está lotada (maxPlayers).
 
-        if (match.players.length >= match.maxPlayers) {
-          showToast('Vagas esgotadas! 🚫');
-          return;
+        if (wasConfirmed) {
+          // Se houver alguém na fila de espera, promove automaticamente o primeiro da fila
+          if (waitlistPlayers.length > 0) {
+            const nextInLine = waitlistPlayers[0];
+            await supabase
+              .from('match_players')
+              .update({ status: 'confirmado' })
+              .eq('match_id', matchId)
+              .eq('user_id', nextInLine.userId);
+          }
+          await clearMatchDraft(matchId);
+          showToast('Presença cancelada. Que pena! ❌');
+        } else {
+          showToast('Você saiu da lista de espera. 👋');
         }
+      } else {
+        const isFull = confirmedPlayers.length >= match.maxPlayers;
+        const newStatus = isFull ? 'pendente' : 'confirmado';
 
         const { error } = await supabase
           .from('match_players')
           .insert([{
             match_id: matchId,
             user_id: currentUser.id,
-            status: 'confirmado'
+            status: newStatus
           }]);
 
         if (error) throw error;
-        await clearMatchDraft(matchId);
-        showToast('Confirmado na lista! Toca o terror! ⚽🔥');
+        if (!isFull) {
+          await clearMatchDraft(matchId);
+          showToast('Confirmado na lista! Toca o terror! ⚽🔥');
+        } else {
+          showToast('Vagas lotadas! Você entrou na lista de espera. ⏳');
+        }
       }
       fetchMatches();
     } catch (error) {
@@ -560,81 +833,81 @@ const App: React.FC = () => {
     }
   };
 
+  const handleTogglePaid = async (matchId: string, userId: string, paid: boolean) => {
+    if (!currentUser?.isAdmin) return;
+    try {
+      const { error } = await supabase
+        .from('match_players')
+        .update({ paid })
+        .eq('match_id', matchId)
+        .eq('user_id', userId);
+
+      if (error) {
+        if (error.code === 'PGRST204' || error.code === '42703') {
+          showToast('Aplique a migration 00012 no Supabase para habilitar controle de pagamento.');
+          return;
+        }
+        throw error;
+      }
+
+      setMatches(prev => prev.map(m => m.id !== matchId ? m : {
+        ...m,
+        players: m.players.map(p => p.userId === userId ? { ...p, paid } : p)
+      }));
+      showToast(paid ? 'Pagamento confirmado! 💰' : 'Pagamento desmarcado.');
+    } catch (error) {
+      console.error('Erro ao atualizar pagamento:', error);
+      showToast('Erro ao atualizar status de pagamento.');
+    }
+  };
+
   const openGuestModal = (matchId: string) => {
     setGuestMatchId(matchId);
     setIsGuestModalOpen(true);
+    if (currentUser?.isAdmin) {
+      fetchAllUsers();
+    }
   };
 
-  const handleAddGuest = async (guestData: { name: string; phone: string; position: User['position']; rating: number; weight: number }) => {
-    if (!guestMatchId) return;
+  const handleAddExistingGuest = async (userId: string) => {
+    if (!guestMatchId || !currentUser) return;
     const match = matches.find(m => m.id === guestMatchId);
     if (!match) return;
 
-    if (match.players.length >= match.maxPlayers) {
+    const confirmedCount = match.players.filter(p => p.status === 'confirmado').length;
+    if (confirmedCount >= match.maxPlayers) {
       showToast('Vagas esgotadas! 🚫');
       setIsGuestModalOpen(false);
       return;
     }
 
+    if (match.players.some(p => p.userId === userId)) {
+      showToast('Este jogador já está na partida! 🛑');
+      return;
+    }
+
     try {
-      // 1. Check if phone exists in table
-      const { data: existingUsers, error: searchError } = await supabase
-        .from('users')
-        .select('*')
-        .eq('phone', guestData.phone)
-        .limit(1);
-
-      if (searchError) throw searchError;
-
-      let userId = '';
-
-      if (existingUsers && existingUsers.length > 0) {
-        userId = existingUsers[0].id;
-        // Verify if user is already in match
-        if (match.players.some(p => p.userId === userId)) {
-          showToast('Este jogador já está confirmado na partida! 🛑');
-          setIsGuestModalOpen(false);
-          return;
-        }
-      } else {
-        // Create new user (guest)
-        const newGuestName = guestData.name + ' (Convidado)';
-        const { data: userData, error: userError } = await supabase
-          .from('users')
-          .insert([{
-            name: newGuestName,
-            phone: guestData.phone,
-            avatar: `https://api.dicebear.com/7.x/pixel-art/svg?seed=${guestData.phone.replace(/\D/g, '')}&accessoriesProbability=50`,
-            position: guestData.position,
-            rating: guestData.rating,
-            weight: guestData.weight
-          }])
-          .select()
-          .single();
-
-        if (userError) throw userError;
-        userId = userData.id;
-      }
-
-      // Add to match_players
       const { error: matchError } = await supabase
         .from('match_players')
         .insert([{
           match_id: guestMatchId,
           user_id: userId,
-          status: 'confirmado'
+          status: 'confirmado',
+          is_guest: true,
+          invited_by: currentUser.id,
         }]);
 
       if (matchError) throw matchError;
 
+      const addedUser = allUsers[userId];
       await clearMatchDraft(guestMatchId);
-      showToast(`Convidado ${guestData.name} adicionado! 🎟️`);
+      showToast(`${addedUser?.name || 'Jogador'} adicionado como convidado! 🎟️`);
       setIsGuestModalOpen(false);
       setGuestMatchId(null);
       fetchMatches();
     } catch (error) {
-      console.error('Erro ao adicionar convidado:', error);
-      showToast('Erro ao adicionar convidado. O telefone pode estar mal formatado ou indisponível.');
+      console.error('Erro ao adicionar jogador convidado:', error);
+      showToast('Erro ao adicionar jogador à partida.');
     }
   };
 
@@ -644,7 +917,8 @@ const App: React.FC = () => {
       const match = matches.find(m => m.id === matchId);
       if (!match) return;
 
-      if (match.players.length >= match.maxPlayers) {
+      const confirmedCount = match.players.filter(p => p.status === 'confirmado').length;
+      if (confirmedCount >= match.maxPlayers) {
         showToast('A partida já está lotada!');
         return;
       }
@@ -758,7 +1032,9 @@ const App: React.FC = () => {
     const match = matches.find(m => m.id === matchId);
     if (!match) return;
     
-    const guestPlayers = match.players.filter(p => p.name.includes('(Convidado)') || p.name.includes('(Bot)'));
+    const guestPlayers = match.players.filter(
+      p => p.isGuest || p.name.includes('(Convidado)') || p.name.includes('(Bot)')
+    );
     if (guestPlayers.length === 0) {
       showToast('Nenhum convidado para remover! 🤷');
       return;
@@ -772,13 +1048,18 @@ const App: React.FC = () => {
     if (!removeGuestMatchId) return;
 
     try {
-      const { error } = await supabase
+      const { error, count } = await supabase
         .from('match_players')
-        .delete()
+        .delete({ count: 'exact' })
         .eq('match_id', removeGuestMatchId)
         .eq('user_id', userId);
 
       if (error) throw error;
+
+      if (count === 0) {
+        showToast('Apenas administradores ou o organizador podem remover convidados.');
+        return;
+      }
 
       await clearMatchDraft(removeGuestMatchId);
       showToast(`Convidado removido da lista! 🗑️`);
@@ -823,7 +1104,7 @@ const App: React.FC = () => {
   }, [matches, debouncedSearchQuery]);
 
   if (!currentUser) {
-    return <Login onLogin={handleLogin} />;
+    return <Login onLogin={handleLogin} pendingInvite={pendingInvite} />;
   }
 
   const isGuest = currentUser.id.startsWith('guest_');
@@ -903,7 +1184,9 @@ const App: React.FC = () => {
               onRemoveRentedGoalie={() => handleRemoveRentedGoalie(match.id)}
               onDraftSaved={() => fetchMatches()}
               onFinishMatch={() => setFinishingMatchId(match.id)}
-              isJoined={match.players.some(p => p.userId === currentUser.id)}
+              onTogglePaid={(userId, paid) => handleTogglePaid(match.id, userId, paid)}
+              isJoined={match.players.some(p => p.userId === currentUser.id && p.status === 'confirmado')}
+              isHighlighted={highlightedMatchId === match.id}
               currentUserId={currentUser.id}
               allUsers={allUsers}
             />
@@ -1005,19 +1288,31 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {isGuestModalOpen && guestMatchId && (
-        <AddGuestModal
-          onClose={() => {
-            setIsGuestModalOpen(false);
-            setGuestMatchId(null);
-          }}
-          onSubmit={handleAddGuest}
-        />
-      )}
+      {isGuestModalOpen && guestMatchId && (() => {
+        const guestMatch = matches.find(m => m.id === guestMatchId);
+        if (!guestMatch) return null;
+        return (
+          <AddGuestModal
+            match={guestMatch}
+            currentUser={currentUser}
+            registeredUsers={Object.values(allUsers)}
+            isLoadingUsers={isRankingLoading}
+            onClose={() => {
+              setIsGuestModalOpen(false);
+              setGuestMatchId(null);
+            }}
+            onAddExistingUser={handleAddExistingGuest}
+          />
+        );
+      })()}
 
       {isRemoveGuestModalOpen && removeGuestMatchId && (
         <RemoveGuestModal
-          guests={matches.find(m => m.id === removeGuestMatchId)?.players.filter(p => p.name.includes('(Convidado)') || p.name.includes('(Bot)')) || []}
+          guests={
+            matches
+              .find(m => m.id === removeGuestMatchId)
+              ?.players.filter(p => p.isGuest || p.name.includes('(Convidado)') || p.name.includes('(Bot)')) || []
+          }
           onClose={() => {
             setIsRemoveGuestModalOpen(false);
             setRemoveGuestMatchId(null);

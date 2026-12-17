@@ -1,6 +1,6 @@
 
-import React, { useState, useMemo } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import React, { useState } from 'react';
+import { supabase } from '../services/supabase';
 
 const formatPhoneNumber = (value: string) => {
   const numbers = value.replace(/\D/g, '');
@@ -28,17 +28,6 @@ const AdminResetPasswordModal: React.FC<AdminResetPasswordModalProps> = ({ onClo
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Criar cliente admin uma única vez para evitar múltiplas instâncias GoTrueClient
-  const adminClient = useMemo(() => {
-    const serviceRoleKey = import.meta.env.VITE_SUPABASE_SERVICE_ROLE_KEY;
-    if (!serviceRoleKey || serviceRoleKey === 'COLE_SUA_SERVICE_ROLE_KEY_AQUI') return null;
-    return createClient(
-      import.meta.env.VITE_SUPABASE_URL,
-      serviceRoleKey,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    );
-  }, []);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -55,37 +44,31 @@ const AdminResetPasswordModal: React.FC<AdminResetPasswordModalProps> = ({ onClo
 
     setLoading(true);
     try {
-      if (!adminClient) {
-        setError('Configure VITE_SUPABASE_SERVICE_ROLE_KEY no arquivo .env e reinicie o servidor.');
-        return;
-      }
-
-      // Montar email fictício baseado no telefone
-      const digits = phone.replace(/\D/g, '');
-      const fakeEmail = `${digits}@futsalbado.com`;
-
-      // Listar usuários e achar pelo email fictício
-      const { data: { users }, error: listError } = await adminClient.auth.admin.listUsers({ perPage: 1000 });
-      if (listError) throw listError;
-
-      const targetUser = users.find((u: any) => u.email === fakeEmail);
-      if (!targetUser) {
-        setError('Usuário não encontrado para este telefone.');
-        return;
-      }
-
-      // Atualizar a senha
-      const { error: updateError } = await adminClient.auth.admin.updateUserById(targetUser.id, {
-        password: newPassword,
+      const { data, error: fnError } = await supabase.functions.invoke('admin-reset-password', {
+        body: { phone, newPassword },
       });
-      if (updateError) throw updateError;
+
+      if (fnError) {
+        let msg = fnError.message || 'Erro ao chamar a função de redefinição.';
+        try {
+          const ctx = await (fnError as any).context?.json?.();
+          if (ctx?.error) msg = ctx.error;
+        } catch {
+          // ignore JSON parse error
+        }
+        throw new Error(msg);
+      }
+
+      if (data?.error) {
+        throw new Error(data.error);
+      }
 
       setSuccess(`✅ Senha do usuário ${phone} redefinida com sucesso!`);
       setPhone('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (err: any) {
-      setError(err.message || 'Erro inesperado.');
+      setError(err.message || 'Erro inesperado ao redefinir senha.');
     } finally {
       setLoading(false);
     }

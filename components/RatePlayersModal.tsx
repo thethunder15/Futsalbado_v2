@@ -15,8 +15,14 @@ const RatePlayersModal: React.FC<RatePlayersModalProps> = ({ match, currentUser,
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  // Os jogadores que participaram da partida, excluindo o próprio usuário e bots eventuais não logados.
-  const playersToRate = match.players.filter(p => p.userId !== currentUser.id && allUsers[p.userId] && !allUsers[p.userId].name.includes('(Bot)'));
+  // Os jogadores confirmados que participaram da partida, excluindo o próprio usuário, bots e Goleiros Ap.
+  const playersToRate = match.players.filter(p => {
+    if (p.userId === currentUser.id) return false;
+    if (p.status && p.status !== 'confirmado') return false;
+    const name = allUsers[p.userId]?.name || p.name || '';
+    if (name.includes('(Bot)') || name.toLowerCase().startsWith('goleiro ap')) return false;
+    return true;
+  });
 
   const handleRate = (userId: string, rating: number) => {
     setRatings(prev => ({
@@ -111,19 +117,21 @@ const RatePlayersModal: React.FC<RatePlayersModalProps> = ({ match, currentUser,
               
               {playersToRate.map((player) => {
                 const userInfo = allUsers[player.userId];
+                const avatarSrc = userInfo?.avatar || player.avatar || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${player.userId}`;
+                const positionLabel = userInfo?.position || player.position || 'Meio';
                 const currentRating = ratings[player.userId] || 0;
 
                 return (
                   <div key={player.userId} className="flex flex-col sm:flex-row items-center justify-between p-4 bg-gray-50 dark:bg-[#262626] rounded-2xl border border-gray-100 dark:border-[#333333] shadow-sm gap-4">
                     <div className="flex items-center gap-3 self-start sm:self-auto">
                       <img 
-                        src={userInfo.avatar} 
+                        src={avatarSrc} 
                         alt={player.name}
-                        className="w-10 h-10 rounded-full border-2 border-[#f16d22] bg-white"
+                        className="w-10 h-10 rounded-full border-2 border-[#f16d22] bg-white object-cover"
                       />
                       <div>
                         <p className="font-bold text-gray-900 dark:text-white text-sm">{player.name}</p>
-                        <p className="text-[10px] text-gray-500 font-black uppercase tracking-wider">{userInfo.position}</p>
+                        <p className="text-[10px] text-gray-500 font-black uppercase tracking-wider">{positionLabel}</p>
                       </div>
                     </div>
 

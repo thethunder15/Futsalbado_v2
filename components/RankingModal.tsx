@@ -61,7 +61,7 @@ const RankingModal: React.FC<RankingModalProps> = ({ users, onClose, isLoading }
                 <img
                   src={user.avatar}
                   alt={user.name}
-                  className="w-12 h-12 rounded-full border-2 border-[#f16d22] shrink-0"
+                  className="w-12 h-12 rounded-full border-2 border-[#f16d22] shrink-0 object-cover"
                 />
 
                 <div className="flex-1 min-w-0">
@@ -78,7 +78,7 @@ const RankingModal: React.FC<RankingModalProps> = ({ users, onClose, isLoading }
                     ))}
                   </div>
                   <span className="text-[10px] font-black text-[#f16d22] uppercase italic bg-orange-100 dark:bg-orange-900/20 px-2 py-0.5 rounded-lg">
-                    Rating: {user.rating}.0
+                    Rating: {Number(user.rating).toFixed(1)}
                   </span>
                 </div>
               </div>

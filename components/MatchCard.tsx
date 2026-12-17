@@ -16,20 +16,37 @@ interface MatchCardProps {
   onRemoveRentedGoalie: () => void;
   onDraftSaved: () => void;
   onFinishMatch: () => void;
+  onTogglePaid?: (userId: string, paid: boolean) => void;
   isJoined: boolean;
+  isHighlighted?: boolean;
   allUsers: Record<string, User>;
   currentUserId: string;
 }
 
-const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, onAddMockPlayer, onRemoveMockPlayer, onAddRentedGoalie, onRemoveRentedGoalie, onDraftSaved, onFinishMatch, isJoined, allUsers, currentUserId }) => {
+const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, onAddMockPlayer, onRemoveMockPlayer, onAddRentedGoalie, onRemoveRentedGoalie, onDraftSaved, onFinishMatch, onTogglePaid, isJoined, isHighlighted, allUsers, currentUserId }) => {
   const [isDrafting, setIsDrafting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedDraft, setCopiedDraft] = useState(false);
+  const [copiedPix, setCopiedPix] = useState(false);
   const [showAlert, setShowAlert] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showEarlyFinishConfirm, setShowEarlyFinishConfirm] = useState(false);
   const [usedFallback, setUsedFallback] = useState(false);
 
   const draft = match.draft;
+  const confirmedPlayers = match.players.filter(p => p.status === 'confirmado');
+  const waitlistPlayers = match.players
+    .filter(p => p.status === 'pendente')
+    .sort((a, b) => Number(a.joinedAt) - Number(b.joinedAt));
+  const myEntry = match.players.find(p => p.userId === currentUserId);
+  const isWaitlisted = myEntry?.status === 'pendente';
+  const isFull = confirmedPlayers.length >= match.maxPlayers;
+  const paidCount = confirmedPlayers.filter(p => p.paid).length;
+
+  const formatPrice = (value: number) => {
+    const num = Number(value) || 0;
+    return num.toFixed(2).replace('.', ',');
+  };
 
   // Função auxiliar para formatar a data (YYYY-MM-DD -> DD/MM/YYYY) sem usar Date() puro, que causa bugs de fuso horário
   const getFormattedDate = (dateString: string) => {
@@ -39,13 +56,13 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
   };
 
   const handleDraftTeams = async () => {
-    if (match.players.length < 2) {
+    if (confirmedPlayers.length < 2) {
       setShowAlert(true);
       return;
     }
     setIsDrafting(true);
     try {
-      const result = await balanceTeams(match.players, allUsers);
+      const result = await balanceTeams(confirmedPlayers, allUsers);
 
       setUsedFallback(result.usedFallback ?? false);
 
@@ -72,6 +89,34 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
     }
   };
 
+  const copyTextToClipboard = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fallback abaixo
+    }
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.top = '-9999px';
+      textarea.style.left = '-9999px';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch (err) {
+      console.error('Falha ao copiar para área de transferência:', err);
+      return false;
+    }
+  };
+
   const handleShare = async () => {
     const formattedDate = getFormattedDate(match.date);
     let shareText = `*CONVOCAÇÃO FUTSALBADO!* ⚽🔥\n\n`;
@@ -80,20 +125,56 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
     shareText += `⏰ Horário: ${match.time}\n`;
     shareText += `📍 Local: ${match.location}\n`;
 
-    // Inserção crucial das coordenadas no link de compartilhamento
-    if (match.locationUri) {
-      shareText += `🗺️ *Link do GPS:* ${match.locationUri}\n`;
+    // Sempre inclui link do GPS (link salvo ou busca direta no Google Maps pelo endereço)
+    const gpsLink = match.locationUri?.trim()
+      ? match.locationUri.trim()
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(match.location)}`;
+    shareText += `🗺️ *Link do GPS:* ${gpsLink}\n`;
+
+    shareText += `💰 Valor: R$ ${formatPrice(match.pricePerPlayer)}\n`;
+    if (match.pixKey) {
+      shareText += `💠 *Pix:* ${match.pixKey}\n`;
     }
+    shareText += `\n*Confirme sua vaga agora:* ${window.location.origin}/#match=${match.id}`;
 
-    shareText += `💰 Valor: R$ ${match.pricePerPlayer},00\n\n`;
-    shareText += `*Confirme sua vaga agora:* ${window.location.origin}/#match=${match.id}`;
-
-    try {
-      await navigator.clipboard.writeText(shareText);
+    const ok = await copyTextToClipboard(shareText);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Falha ao copiar:', err);
+    }
+  };
+
+  const handleCopyDraft = async () => {
+    if (!draft) return;
+    const formattedDate = getFormattedDate(match.date);
+    let text = `*TIMES SORTEADOS - ${match.title.toUpperCase()}* ⚽🤖\n`;
+    text += `📅 ${formattedDate} às ${match.time} | 📍 ${match.location}\n\n`;
+    text += `🟡 *COLETE AMARELO*\n`;
+    draft.teamAmarelo.forEach(name => {
+      const p = match.players.find(pl => pl.name === name);
+      text += `• ${name}${p?.position ? ` (${p.position})` : ''}\n`;
+    });
+    text += `\n🟠 *COLETE LARANJA*\n`;
+    draft.teamLaranja.forEach(name => {
+      const p = match.players.find(pl => pl.name === name);
+      text += `• ${name}${p?.position ? ` (${p.position})` : ''}\n`;
+    });
+    if (draft.justification) {
+      text += `\n💬 _${draft.justification}_`;
+    }
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedDraft(true);
+      setTimeout(() => setCopiedDraft(false), 2000);
+    }
+  };
+
+  const handleCopyPix = async () => {
+    if (!match.pixKey) return;
+    const ok = await copyTextToClipboard(match.pixKey);
+    if (ok) {
+      setCopiedPix(true);
+      setTimeout(() => setCopiedPix(false), 2000);
     }
   };
 
@@ -119,7 +200,14 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
   const canEditOrDelete = isAdmin;
 
   return (
-    <div className="bg-white dark:bg-[#1e1e1e] rounded-3xl shadow-lg border border-gray-100 dark:border-[#2a2a2a] overflow-hidden hover:shadow-xl hover:border-gray-200 dark:hover:border-[#3a3a3a] transition-all group relative">
+    <div
+      id={`match-${match.id}`}
+      className={`bg-white dark:bg-[#1e1e1e] rounded-3xl shadow-lg border overflow-hidden hover:shadow-xl transition-all group relative ${
+        isHighlighted
+          ? 'border-[#f16d22] ring-4 ring-[#f16d22]/20'
+          : 'border-gray-100 dark:border-[#2a2a2a] hover:border-gray-200 dark:hover:border-[#3a3a3a]'
+      }`}
+    >
       {/* Custom Alert Modal */}
       {showAlert && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200">
@@ -263,7 +351,7 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
               <div className="bg-[#f16d22] text-white px-3 py-1.5 rounded-xl shadow-lg shadow-orange-900/10 flex flex-col items-center justify-center leading-tight">
                 <div className="flex items-center gap-1 font-black italic">
                   <span className="text-[10px] opacity-80 not-italic font-bold">R$</span>
-                  <span className="text-sm">{match.pricePerPlayer}</span>
+                  <span className="text-sm">{formatPrice(match.pricePerPlayer)}</span>
                 </div>
                 <span className="text-[8px] font-black uppercase tracking-widest opacity-90 border-t border-white/20 pt-0.5 w-full text-center">
                   / Avulso
@@ -314,9 +402,32 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
           </div>
         </div>
 
+        {match.pixKey && (
+          <div className="mb-6 flex items-center justify-between gap-3 p-3.5 bg-emerald-50 dark:bg-emerald-900/10 rounded-2xl border border-emerald-200 dark:border-emerald-900/30">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="text-lg shrink-0">💠</span>
+              <div className="min-w-0">
+                <p className="text-[9px] font-black text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">Chave Pix da Pelada</p>
+                <p className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate">{match.pixKey}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyPix}
+              className={`shrink-0 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase italic transition-all ${
+                copiedPix
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-emerald-500 hover:bg-emerald-600 text-white'
+              }`}
+            >
+              {copiedPix ? '✓ Copiado!' : 'Copiar Pix'}
+            </button>
+          </div>
+        )}
+
         <div className="mb-8">
           <div className="flex justify-between items-end mb-2">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
               <span className="text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-wider">Atletas Confirmados</span>
               <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
                 <div className="flex items-center gap-1 bg-gray-100 dark:bg-[#2a2a2a] rounded-lg p-0.5 border border-gray-200 dark:border-[#333]">
@@ -327,7 +438,7 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                   >
                     -
                   </button>
-                  <span className="text-[9px] font-bold text-gray-400 px-1 uppercase gap-1 flex items-center">Convidados 🎟️</span>
+                  <span className="text-[9px] font-bold text-gray-400 px-1 uppercase gap-1 flex items-center">Convidar 🎟️</span>
                   <button
                     onClick={onAddMockPlayer}
                     className="w-6 h-6 flex items-center justify-center rounded-md text-gray-500 hover:bg-white dark:hover:bg-[#333] hover:text-green-500 transition-colors"
@@ -357,18 +468,25 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                 )}
               </div>
             </div>
-            <span className="text-xs font-black text-[#f16d22] uppercase tracking-wider">{match.players.length}/{match.maxPlayers}</span>
+            <div className="flex items-center gap-2">
+              {isAdmin && confirmedPlayers.length > 0 && (
+                <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 px-2 py-0.5 rounded-lg uppercase">
+                  💰 {paidCount}/{confirmedPlayers.length}
+                </span>
+              )}
+              <span className="text-xs font-black text-[#f16d22] uppercase tracking-wider">{confirmedPlayers.length}/{match.maxPlayers}</span>
+            </div>
           </div>
           <div className="w-full bg-gray-100 dark:bg-[#2a2a2a] h-3 rounded-full overflow-hidden p-0.5 border border-gray-50 dark:border-[#333333]">
             <div
               className="bg-[#f16d22] h-full rounded-full transition-all duration-500"
-              style={{ width: `${(match.players.length / match.maxPlayers) * 100}%` }}
+              style={{ width: `${Math.min(100, (confirmedPlayers.length / match.maxPlayers) * 100)}%` }}
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2 mb-8 min-h-[40px]">
-          {match.players.map(p => {
+        <div className="flex flex-wrap gap-2 mb-6 min-h-[40px]">
+          {confirmedPlayers.map(p => {
             const isMe = p.userId === currentUserId;
             const isUserOrganizer = p.userId === match.organizerId;
             return (
@@ -385,13 +503,73 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                   {isUserOrganizer && (
                     <span title="Organizador" className="text-yellow-500 drop-shadow-sm filter">👑</span>
                   )}
+                  {p.isGuest && (
+                    <span
+                      title="Entrou como Convidado"
+                      className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full ${
+                        isMe
+                          ? 'bg-white/25 text-white'
+                          : 'bg-orange-100 dark:bg-orange-900/30 text-[#f16d22]'
+                      }`}
+                    >
+                      🎟️ Convidado
+                    </span>
+                  )}
                 </span>
                 {isMe && <span className="text-[9px] font-black opacity-80 ml-0.5 tracking-tighter">(VOCÊ)</span>}
+                {p.paid && !isAdmin && (
+                  <span title="Pagamento confirmado" className="text-[9px] font-black bg-emerald-500 text-white px-1.5 py-0.5 rounded-full ml-0.5">
+                    ✓ Pago
+                  </span>
+                )}
+                {isAdmin && onTogglePaid && (
+                  <button
+                    type="button"
+                    onClick={() => onTogglePaid(p.userId, !p.paid)}
+                    title={p.paid ? 'Marcar como não pago' : 'Marcar como pago'}
+                    className={`ml-1 text-[9px] font-black px-1.5 py-0.5 rounded-full transition-all ${
+                      p.paid
+                        ? 'bg-emerald-500 text-white hover:bg-emerald-600'
+                        : isMe
+                          ? 'bg-white/20 text-white hover:bg-white/30'
+                          : 'bg-gray-200 dark:bg-[#333] text-gray-500 dark:text-gray-400 hover:bg-emerald-500 hover:text-white'
+                    }`}
+                  >
+                    {p.paid ? '✓ Pago' : '$'}
+                  </button>
+                )}
               </div>
             );
           })}
-          {match.players.length === 0 && <p className="text-[11px] text-gray-400 dark:text-gray-600 font-bold uppercase italic tracking-widest">Aguardando convocados...</p>}
+          {confirmedPlayers.length === 0 && <p className="text-[11px] text-gray-400 dark:text-gray-600 font-bold uppercase italic tracking-widest">Aguardando convocados...</p>}
         </div>
+
+        {waitlistPlayers.length > 0 && (
+          <div className="mb-6 p-4 bg-amber-50/70 dark:bg-amber-900/10 rounded-2xl border border-amber-200/70 dark:border-amber-900/30">
+            <p className="text-[10px] font-black text-amber-700 dark:text-amber-400 uppercase tracking-widest mb-2.5 flex items-center gap-1.5">
+              <span>⏳</span> Lista de Espera ({waitlistPlayers.length})
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {waitlistPlayers.map((p, idx) => {
+                const isMe = p.userId === currentUserId;
+                return (
+                  <div
+                    key={p.userId}
+                    className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border ${
+                      isMe
+                        ? 'bg-amber-500 text-white border-amber-600'
+                        : 'bg-white dark:bg-[#262626] text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-900/40'
+                    }`}
+                  >
+                    <span className="text-[9px] font-black opacity-75">#{idx + 1}</span>
+                    <span>{p.name}</span>
+                    {isMe && <span className="text-[9px] font-black opacity-85">(VOCÊ)</span>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {match.status === 'finished' ? (
           <div className="bg-gradient-to-r from-gray-900 to-black p-4 rounded-2xl flex items-center justify-between text-white shadow-xl mb-4 relative overflow-hidden">
@@ -413,12 +591,23 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
           <div className="flex flex-col sm:flex-row gap-4 mb-4">
             <button
               onClick={onJoin}
-              className={`w-full sm:flex-1 py-4 rounded-2xl font-black uppercase italic text-sm transition-all transform active:scale-95 shadow-lg ${isJoined
-                ? 'bg-gray-100 dark:bg-[#2a2a2a] text-red-500 border-2 border-red-500/20 hover:bg-red-500/10'
-                : 'bg-[#f16d22] text-white hover:bg-[#d95d1b] shadow-orange-900/20'
-                }`}
+              className={`w-full sm:flex-1 py-4 rounded-2xl font-black uppercase italic text-sm transition-all transform active:scale-95 shadow-lg ${
+                isJoined
+                  ? 'bg-gray-100 dark:bg-[#2a2a2a] text-red-500 border-2 border-red-500/20 hover:bg-red-500/10'
+                  : isWaitlisted
+                    ? 'bg-amber-100 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 border-2 border-amber-400/40 hover:bg-amber-200/60'
+                    : isFull
+                      ? 'bg-amber-500 text-white hover:bg-amber-600 shadow-amber-900/20'
+                      : 'bg-[#f16d22] text-white hover:bg-[#d95d1b] shadow-orange-900/20'
+              }`}
             >
-              {isJoined ? 'Cancelar Presença' : 'Confirmar Presença'}
+              {isJoined
+                ? 'Cancelar Presença'
+                : isWaitlisted
+                  ? 'Sair da Lista de Espera'
+                  : isFull
+                    ? '⏳ Entrar na Lista de Espera'
+                    : 'Confirmar Presença'}
             </button>
 
             {isAdmin && (
@@ -444,7 +633,7 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
 
         {draft && (
           <div className="mt-8 p-6 bg-[#f16d22]/5 border-2 border-[#f16d22]/20 rounded-[2rem] animate-fade-in">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
               <h4 className="font-black text-gray-900 dark:text-white uppercase italic tracking-tight flex items-center gap-2">
                 <span className="text-lg">{usedFallback ? '⚖️' : '🤖'}</span>
                 Times Equilibrados
@@ -454,7 +643,18 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                   </span>
                 )}
               </h4>
-              <div className="h-0.5 flex-1 mx-4 bg-[#f16d22]/10"></div>
+              <div className="h-0.5 flex-1 mx-2 bg-[#f16d22]/10 hidden sm:block"></div>
+              <button
+                type="button"
+                onClick={handleCopyDraft}
+                className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase italic transition-all border ${
+                  copiedDraft
+                    ? 'bg-green-500 border-green-600 text-white'
+                    : 'bg-white dark:bg-[#262626] border-[#f16d22]/30 text-[#f16d22] hover:bg-[#f16d22] hover:text-white'
+                }`}
+              >
+                {copiedDraft ? '✓ Times Copiados!' : '📋 Copiar Times'}
+              </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
               <div className="bg-yellow-50 dark:bg-yellow-900/10 p-4 rounded-2xl shadow-sm border border-yellow-200 dark:border-yellow-900/30">
@@ -482,6 +682,22 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                       </div>
                     );
                   })}
+                  {(() => {
+                    const unmatched = draft.teamAmarelo.filter(name => !match.players.some(p => p.name === name));
+                    if (unmatched.length === 0) return null;
+                    return (
+                      <div className="mb-2">
+                        <span className="text-[8px] font-black uppercase tracking-widest text-yellow-700/60 dark:text-yellow-500/60 block mb-1">Outros</span>
+                        <ul className="text-xs font-bold text-gray-700 dark:text-gray-300 space-y-1">
+                          {unmatched.map((name, idx) => (
+                            <li key={`amarelo-unmatched-${idx}`} className="flex items-center justify-between bg-yellow-100/50 dark:bg-yellow-900/20 px-2 py-1.5 rounded-lg border border-yellow-200/50 dark:border-yellow-700/30">
+                              <span className="flex items-center gap-1.5">⚽ {name}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
               <div className="bg-orange-50 dark:bg-orange-900/10 p-4 rounded-2xl shadow-sm border border-orange-200 dark:border-orange-900/30">
@@ -509,6 +725,22 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                       </div>
                     );
                   })}
+                  {(() => {
+                    const unmatched = draft.teamLaranja.filter(name => !match.players.some(p => p.name === name));
+                    if (unmatched.length === 0) return null;
+                    return (
+                      <div className="mb-2">
+                        <span className="text-[8px] font-black uppercase tracking-widest text-orange-700/60 dark:text-orange-500/60 block mb-1">Outros</span>
+                        <ul className="text-xs font-bold text-gray-700 dark:text-gray-300 space-y-1">
+                          {unmatched.map((name, idx) => (
+                            <li key={`laranja-unmatched-${idx}`} className="flex items-center justify-between bg-orange-100/50 dark:bg-orange-900/20 px-2 py-1.5 rounded-lg border border-orange-200/50 dark:border-orange-700/30">
+                              <span className="flex items-center gap-1.5">⚽ {name}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>

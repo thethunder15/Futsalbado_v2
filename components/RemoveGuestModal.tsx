@@ -35,7 +35,7 @@ const RemoveGuestModal: React.FC<RemoveGuestModalProps> = ({ guests, onClose, on
                   <div className="flex flex-col">
                     <span className="font-black text-gray-900 dark:text-white group-hover:text-red-500 transition-colors uppercase text-sm mb-1">{guest.name.replace(' (Convidado)', '').replace(' (Bot)', '')}</span>
                     <span className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest flex items-center gap-2">
-                      Convidado 🎟️
+                      Convidado 🎟️ {guest.position ? `• ${guest.position}` : ''}
                     </span>
                   </div>
                   <div className="w-8 h-8 rounded-full bg-red-100 text-red-500 flex items-center justify-center font-bold group-hover:scale-110 transition-transform">

@@ -19,6 +19,9 @@ export interface PlayerEntry {
   rating?: number; // 1-5
   weight?: number; // Peso em kg
   avatar?: string;
+  paid?: boolean;
+  isGuest?: boolean;
+  invitedBy?: string;
 }
 
 export interface Match {
@@ -28,6 +31,7 @@ export interface Match {
   time: string;
   location: string;
   locationUri?: string;
+  pixKey?: string;
   maxPlayers: number;
   pricePerPlayer: number;
   players: PlayerEntry[];
