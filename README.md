@@ -2,57 +2,88 @@
 <img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
 </div>
 
-# Futsalbado
+# ⚽ Futsalbado — A Pelada Oficial
 
-**Futsalbado** é uma moderna aplicação web (PWA instalável) desenvolvida para gerenciar e organizar peladas de futebol e futsal entre amigos. Construída com React, TypeScript, TailwindCSS no frontend e Supabase como backend corporativo de alta escalabilidade.
+**Futsalbado** é uma aplicação web instalável (**PWA**) desenvolvida para organizar peladas de futebol e futsal entre amigos. Construída com **React 19**, **TypeScript**, **TailwindCSS**, **Vite**, **Google Gemini** e **Supabase** (PostgreSQL, Auth, Realtime e Edge Functions).
 
-## 🌟 Funcionalidades Principais
-
-- **Autenticação Simples**: Os usuários conseguem criar sua conta de jogador usando nome, celular (WhatsApp), posição (agora incluindo `Lateral`), peso em KG e avaliação (`Perna de Pau` à `Seleção`).
-- **Gerenciador de Partidas**: Administradores podem listar datas, horários e valores de peladas, definindo o local e quantidade de vagas.
-- **Sistema de Inscrições Limitadas**: Jogadores registrados podem "Confirmar Presença" nas partidas disponíveis com apenas um clique. Controle rígido de assentos máximos.
-
-### 🤖 Sorteio Justo (IA Balanceada)
-Para evitar as clássicas brigas nos famosos "par ou ímpar" ou "tirar o time", os administradores possuem um botão especial **"Sorteia Ai"**. Ele envia toda a lista de confirmados (com as respectivas posições, peso em kg e nível de habilidade) para uma API inteligente do *Google Gemini*, que processa instantaneamente cruzamentos numéricos e devolve duas equipes perfeitamente equilibradas. A IA agora considera o balanço físico distribuindo jogadores mais pesados igualmente entre os times, garantindo uma partida super disputada e justificando o porquê de cada divisão.
-
-### ⭐️ Sistema de Avaliação Entre Jogadores
-O coração da comunidade do Futsalbado! Após o encerramento do relógio com a vitória (ou derrota) de uma equipe gravada perante a história, os atletas **são obrigados** a avaliarem com notas de `1 a 5 estrelas` os companheiros que estiveram em quadra.
-Se um jogador "esquecer" ou se recusar a preencher as estatísticas no menu de **Minhas Avaliações**, o sistema ativa um pênalti automático e o **bloqueia** de realizar qualquer inscrição futura. Isso mantém o banco da AI fresquinho, orgânico e implacável para a escalação da próxima partida!
-
-### 🎟️ Sistema de Convidados
-Se um jogador recorrente não puder comparecer, qualquer atleta já inscrito na partida pode usar o "Sistema Libre" para adicionar seus convidados avulsos. O sistema:
-1. Pede o WhatsApp, Nome e Notas de Habilidade do amigo em uma telinha animada.
-2. Faz o cruzamento na Base de Dados e identifica se o Goleirão convidado já tem uma conta ou se é um novato puramente virtual.
-3. Se o convidado sumir ou desistir, qualquer outro jogador pode abrir a "Telinha de Corte" (`RemoveGuestModal`) e desvincular o convidado específico com facilidade, liberando a vaga imediatamente aos atletas na fila de espera. As escalações e os sorteios são resetados para preservar o equilíbrio automático.
-
-### 🧤 Goleiros de Aluguel (Goleiro Ap)
-Para salvar as partidas que estão sem arqueiros, Administradores possuem um atalho especial na interface gráfica de convocados chamado **Goleiro Ap**.
-- Com apenas um clique, a aplicação injeta automaticamente até dois perfis genéricos (Goleiro Ap 1 e 2) diretamente no Banco de Dados.
-- Esses perfis "imortais" sempre entrarão no **Sorteio da IA** contabilizando `75kg` e nota de Habilidade Máxima (`5.0`), equilibrando perfeitamente as forças de ambos os times gerados pelo Gemini.
-- Podem ser facilmente demitidos da partida com um toque no botão de subtração, abrindo novamente as vagas para os jogadores orgânicos.
-
-## 🛠️ Tecnologias Utilizadas
-
-- **Frontend:** React, TypeScript, TailwindCSS, Vite, PWA
-- **Inteligência:** Google Gemini SDK (`@google/genai`)
-- **Backend / Real-time:** Supabase (PostgreSQL, Auth, Edge Functions)
+🌐 **Produção:** https://app.futsalbado.com.br
 
 ---
 
-## 🚀 Rodando o Projeto
+## 🌟 Funcionalidades Principais
 
-Você precisa do **Node.js** para instalar e rodar.
+### 🔐 Autenticação & Perfis de Atletas
+- **Cadastro e Login por Telefone (WhatsApp):** autenticação via Supabase Auth com normalização automática de telefone (suporte inclusive a preenchimento automático com `+55`), retry em falhas transitórias e sincronização de perfil com o banco.
+- **Perfil Completo:** nome/apelido, posição (`Goleiro`, `Zagueiro`, `Lateral`, `Meio`, `Atacante`), peso em kg, nota de habilidade (`1.0` a `5.0`), foto da câmera/galeria com compressão automática (`256×256`) ou avatar gerado.
+- **Segurança na Redefinição de Senha:** administradores podem redefinir a senha de jogadores através da **Edge Function** segura `admin-reset-password` (com validação de `isAdmin` no servidor — sem expor `SERVICE_ROLE_KEY` no frontend).
+
+### 📅 Agenda de Partidas, GPS e Controle Financeiro
+- **Gestão de Peladas (Admins):** criação, edição, encerramento com placar e exclusão de partidas com data, horário, limite de vagas, valor avulso (suporte a centavos) e **Chave Pix opcional**.
+- **Geolocalizador Inteligente & WhatsApp:** busca de quadras/arenas combinando **Google Maps Grounding (Gemini)** + **OpenStreetMap (Nominatim)** com preview no mapa, opção de colar link direto do Google Maps e botão **Convocar** que sempre inclui o link do GPS e a Chave Pix formatados para o WhatsApp (com deep link `/#match=<id>`).
+- **Controle de Pagamentos (Pix):** botão **Copiar Pix** em 1 clique no card da partida e marcação de **Pago (`✓ Pago`)** pelos administradores em cada jogador confirmado, com contador em tempo real (`💰 X/Y`).
+
+### ⏳ Presença, Lista de Espera e Tempo Real
+- **Confirmação em 1 Clique + Lista de Espera:** quando a partida atinge o limite de vagas, novos jogadores entram automaticamente na **Lista de Espera** (`⏳`). Se um confirmado cancelar, a vaga é liberada para o próximo da fila.
+- **Atualização em Tempo Real (Supabase Realtime):** confirmações, desistências, sorteios e atualizações de partidas refletem automaticamente na tela de todos os jogadores conectados.
+
+### 🎟️ Convites via WhatsApp (Auto-Cadastro)
+- **Link de Convite Exclusivo (`/#invite=...`):** qualquer jogador pode clicar em **Convidar 🎟️** e enviar um convite pelo WhatsApp ou copiar o link da partida.
+- **Acesso Definitivo Sem Duplicatas:** ao abrir o link, o convidado cai direto na tela de **Aceitar Convite** com banner personalizado, cria seu próprio login definitivo e já é confirmado automaticamente na partida com o selo **`🎟️ Convidado`** — mantendo a base limpa e sem contas fantasma.
+- **Atalho para Admins:** aba **Já Cadastrado** para adicionar rapidamente atletas reais que já possuem conta no app.
+
+### 🤖 Sorteio Equilibrado por IA (Gemini + Fallback Local)
+- O botão **"SORTEIA AI"** envia os confirmados (posição, habilidade e peso em kg) para o **Google Gemini (`gemini-2.5-flash`)**, gerando duas equipes equilibradas (**Colete Amarelo** vs **Colete Laranja**) com justificativa técnica.
+- **Fallback Local Inteligente:** caso a API esteja indisponível, um algoritmo local equilibra os times automaticamente por posição, rating e peso físico.
+- **Compartilhar Times:** botão **Copiar Times** no card do sorteio para colar a escalação pronta direto no grupo do WhatsApp.
+
+### 🧤 Goleiros de Aluguel (Goleiro Ap)
+- Administradores podem convocar ou dispensar até dois goleiros genéricos (**Goleiro Ap 1** e **Goleiro Ap 2**) em 1 clique. Eles entram no sorteio com `75kg` e nota `5.0`, garantindo equilíbrio entre os times, e ficam fora do Ranking de atletas.
+
+### ⭐️ Avaliações, Ranking e Histórico Completo
+- **Avaliação Pós-Jogo:** após encerrar uma partida, os participantes podem avaliar os colegas de quadra de `1 a 5 estrelas` (atualizando automaticamente a média no banco via trigger SQL).
+- **Ranking de Atletas:** classificação rápida de todos os jogadores ativos ordenados por desempenho.
+- **Histórico & Estatísticas:** placar geral **Amarelo vs Laranja**, resumo de jogos, empates, **Suas Presenças**, listagem completa de todas as peladas finalizadas e expansão de escalações por jogo.
+
+### 📱 PWA Instalável & Modo Escuro
+- Suporte a instalação na tela inicial do celular (`manifest.json` + Service Worker network-first) e alternância entre **Modo Claro** e **Modo Escuro**.
+
+---
+
+## 🛠️ Tecnologias Utilizadas
+
+- **Frontend:** React 19, TypeScript, TailwindCSS, Vite 6, PWA
+- **Inteligência Artificial & Mapas:** Google Gemini SDK (`@google/genai` — `gemini-2.5-flash`) + OpenStreetMap Nominatim
+- **Backend & Banco de Dados:** Supabase (PostgreSQL, Auth, Row Level Security, Triggers, Realtime e Edge Functions)
+- **Hospedagem:** Vercel
+
+---
+
+## 🚀 Rodando Localmente
+
+Pré-requisito: **Node.js 18+**.
 
 1. Instale as dependências:
    ```bash
    npm install
    ```
-2. Crie ou popule o arquivo `.env.local` na raiz com as chaves:
-   - `VITE_SUPABASE_URL=`
-   - `VITE_SUPABASE_ANON_KEY=`
-   - `VITE_GEMINI_API_KEY=`
-3. Rode o aplicativo localmente em modo desenvolvimento:
+2. Crie o arquivo `.env.local` na raiz do projeto (ignorado pelo `.gitignore`):
+   ```env
+   VITE_SUPABASE_URL=https://seu-projeto.supabase.co
+   VITE_SUPABASE_ANON_KEY=sua_chave_publica_ou_anon_do_supabase
+   VITE_GEMINI_API_KEY=sua_chave_do_google_ai_studio
+   ```
+   > ⚠️ **Segurança:** nunca adicione `SUPABASE_SERVICE_ROLE_KEY` em variáveis `VITE_*` no frontend nem na Vercel. Operações administrativas rodam exclusivamente via Edge Functions no Supabase.
+3. Inicie o servidor de desenvolvimento:
    ```bash
    npm run dev
    ```
-O frontend começará na porta `localhost:5173`. Aproveite o jogo! ⚽
+4. Acesse em `http://localhost:3000`.
+
+### Scripts Disponíveis
+- `npm run dev` — inicia o servidor local na porta `3000`
+- `npm run build` — gera o build de produção em `dist/`
+- `npm run preview` — pré-visualiza o build de produção localmente
+
+### Banco de Dados & Edge Functions
+- As migrations SQL ficam versionadas em [`supabase/migrations/`](./supabase/migrations/) (incluindo `00012_pix_and_payments.sql` e `00013_guest_invites.sql`).
+- A Edge Function de redefinição de senha por administradores fica em [`supabase/functions/admin-reset-password/index.ts`](./supabase/functions/admin-reset-password/index.ts).
