@@ -7,11 +7,15 @@
 **Futsalbado** é uma aplicação web instalável (**PWA**) desenvolvida para organizar peladas de futebol e futsal entre amigos. Construída com **React 19**, **TypeScript**, **TailwindCSS**, **Vite**, **Google Gemini** e **Supabase** (PostgreSQL, Auth, Realtime e Edge Functions).
 
 🌐 **Produção:** https://app.futsalbado.com.br  
-🏷️ **Versão Atual:** `v1.1.0`
+🏷️ **Versão Atual:** `v1.2.0`
 
 ---
 
 ## 📦 Histórico de Versões
+
+### `v1.2.0` — 17/12/2026
+- **Blindagem da API do Gemini (Server-Side):** todas as chamadas de IA (sorteio de times e busca de quadras no Maps) agora rodam exclusivamente na Supabase Edge Function `gemini-assistant`, validando autenticação e permissão `isAdmin` no servidor.
+- **Zero exposição no navegador:** `VITE_GEMINI_API_KEY` removida do frontend — a chave fica salva apenas nos **Edge Function Secrets** do Supabase (100% gratuito no plano Free).
 
 ### `v1.1.0` — 16/12/2026
 - **Controle de Versionamento:** versão sincronizada automaticamente com `package.json`, exibida na tela de login e no rodapé da aplicação, com histórico em [`CHANGELOG.md`](./CHANGELOG.md).
@@ -90,9 +94,8 @@ Pré-requisito: **Node.js 18+**.
    ```env
    VITE_SUPABASE_URL=https://seu-projeto.supabase.co
    VITE_SUPABASE_ANON_KEY=sua_chave_publica_ou_anon_do_supabase
-   VITE_GEMINI_API_KEY=sua_chave_do_google_ai_studio
    ```
-   > ⚠️ **Segurança:** nunca adicione `SUPABASE_SERVICE_ROLE_KEY` em variáveis `VITE_*` no frontend nem na Vercel. Operações administrativas rodam exclusivamente via Edge Functions no Supabase.
+   > ⚠️ **Segurança:** nunca adicione `SUPABASE_SERVICE_ROLE_KEY` nem `GEMINI_API_KEY` em variáveis `VITE_*` no frontend nem na Vercel. Ambas ficam exclusivamente nos **Edge Function Secrets** do Supabase.
 3. Inicie o servidor de desenvolvimento:
    ```bash
    npm run dev
@@ -106,4 +109,4 @@ Pré-requisito: **Node.js 18+**.
 
 ### Banco de Dados & Edge Functions
 - As migrations SQL ficam versionadas em [`supabase/migrations/`](./supabase/migrations/) (incluindo `00012_pix_and_payments.sql`, `00013_guest_invites.sql` e `00014_avatars_storage.sql`).
-- A Edge Function de redefinição de senha por administradores fica em [`supabase/functions/admin-reset-password/index.ts`](./supabase/functions/admin-reset-password/index.ts).
+- As Edge Functions ficam em [`supabase/functions/`](./supabase/functions/): `admin-reset-password` (redefinição de senha por admins) e `gemini-assistant` (sorteio IA e busca Maps protegidos no servidor).

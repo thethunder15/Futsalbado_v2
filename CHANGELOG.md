@@ -2,6 +2,11 @@
 
 Todas as mudanças relevantes do projeto são documentadas neste arquivo seguindo versionamento semântico (`MAJOR.MINOR.PATCH`).
 
+## [1.2.0] - 2026-12-17
+### Segurança
+- **Proteção total da chave do Gemini (Server-Side):** todas as chamadas à API do Google Gemini (`balanceTeams` e `searchLocation`) foram movidas para a Supabase Edge Function `gemini-assistant`, com validação de JWT e permissão `isAdmin` no servidor.
+- **Remoção da chave do frontend:** `VITE_GEMINI_API_KEY` e `GEMINI_API_KEY` removidas do bundle do navegador (`services/gemini.ts` e `vite.config.ts`), ficando armazenadas exclusivamente como Secret no Supabase.
+
 ## [1.1.0] - 2026-12-16
 ### Adicionado
 - **Controle de versão visível no app:** versão sincronizada automaticamente com `package.json` exibida na tela de login e no rodapé da aplicação.
