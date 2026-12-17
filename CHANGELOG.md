@@ -2,6 +2,12 @@
 
 Todas as mudanças relevantes do projeto são documentadas neste arquivo seguindo versionamento semântico (`MAJOR.MINOR.PATCH`).
 
+## [1.3.0] - 2026-12-17
+### Adicionado
+- **Mensalistas vs Avulsos:** nova flag `is_monthly` em `users` com gerenciamento 1-clique para admins, selo **`⭐ Mensalista`** automático nos cards das partidas (isentando da cobrança de avulso) e contagem de pagamentos restrita aos avulsos.
+- **Caixa da Pelada (Livro Caixa):** novo modal acessível no menu para todos os jogadores (transparência de saldo, entradas e saídas com filtro por mês) e gestão exclusiva por admins (lançamentos de mensalidades, avulsos, quadra, goleiro, material).
+- **Integração automática com pagamentos da partida:** marcar/desmarcar um jogador avulso como **`✓ Pago`** no card da partida lança ou estorna automaticamente a entrada correspondente no Livro Caixa.
+
 ## [1.2.0] - 2026-12-17
 ### Segurança
 - **Proteção total da chave do Gemini (Server-Side):** todas as chamadas à API do Google Gemini (`balanceTeams` e `searchLocation`) foram movidas para a Supabase Edge Function `gemini-assistant`, com validação de JWT e permissão `isAdmin` no servidor.

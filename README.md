@@ -7,11 +7,16 @@
 **Futsalbado** é uma aplicação web instalável (**PWA**) desenvolvida para organizar peladas de futebol e futsal entre amigos. Construída com **React 19**, **TypeScript**, **TailwindCSS**, **Vite**, **Google Gemini** e **Supabase** (PostgreSQL, Auth, Realtime e Edge Functions).
 
 🌐 **Produção:** https://app.futsalbado.com.br  
-🏷️ **Versão Atual:** `v1.2.0`
+🏷️ **Versão Atual:** `v1.3.0`
 
 ---
 
 ## 📦 Histórico de Versões
+
+### `v1.3.0` — 17/12/2026
+- **Mensalistas vs Avulsos:** marcação de jogadores mensalistas (selo `⭐ Mensalista` nas partidas, isentos de cobrança avulsa) e atalho `+ Mensalidade` para admins.
+- **Caixa da Pelada (Livro Caixa):** painel financeiro transparente para todos os jogadores (saldo atual, entradas, saídas e filtro por mês) com lançamentos de receitas e despesas controlados por administradores via RLS (`cash_transactions`).
+- **Baixa Automática no Caixa:** marcar ou desmarcar um avulso como `✓ Pago` na partida lança ou estorna automaticamente o valor no Livro Caixa.
 
 ### `v1.2.0` — 17/12/2026
 - **Blindagem da API do Gemini (Server-Side):** todas as chamadas de IA (sorteio de times e busca de quadras no Maps) agora rodam exclusivamente na Supabase Edge Function `gemini-assistant`, validando autenticação e permissão `isAdmin` no servidor.
@@ -42,7 +47,7 @@
 ### 📅 Agenda de Partidas, GPS e Controle Financeiro
 - **Gestão de Peladas (Admins):** criação, edição, encerramento com placar e exclusão de partidas com data, horário, limite de vagas, valor avulso (suporte a centavos) e **Chave Pix opcional**.
 - **Geolocalizador Inteligente & WhatsApp:** busca de quadras/arenas combinando **Google Maps Grounding (Gemini)** + **OpenStreetMap (Nominatim)** com preview no mapa, opção de colar link direto do Google Maps e botão **Convocar** que sempre inclui o link do GPS e a Chave Pix formatados para o WhatsApp (com deep link `/#match=<id>`).
-- **Controle de Pagamentos & QR Code Pix:** botão **📱 QR Code** com gerador oficial **BR Code (EMV/CRC16)** 100% local já preenchido com o valor exato da pelada, **Pix Copia e Cola**, botão **Copiar Pix** e marcação de **Pago (`✓ Pago`)** pelos administradores com contador em tempo real (`💰 X/Y`).
+- **Controle de Pagamentos, Mensalistas & Caixa da Pelada:** botão **📱 QR Code** com gerador oficial **BR Code (EMV/CRC16)** 100% local já preenchido com o valor exato da pelada, **Pix Copia e Cola**, selo **`⭐ Mensalista`** para isentos de avulso, marcação de **Pago (`✓ Pago`)** com lançamento/estorno automático no **Livro Caixa** e painel transparente **Caixa da Pelada** no menu principal.
 - **Previsão Clima no Card:** exibição automática de temperatura e chance de chuva para a data e horário da partida via **Open-Meteo** (gratuito e sem chave de API).
 
 ### ⏳ Presença, Lista de Espera e Tempo Real
@@ -108,5 +113,5 @@ Pré-requisito: **Node.js 18+**.
 - `npm run preview` — pré-visualiza o build de produção localmente
 
 ### Banco de Dados & Edge Functions
-- As migrations SQL ficam versionadas em [`supabase/migrations/`](./supabase/migrations/) (incluindo `00012_pix_and_payments.sql`, `00013_guest_invites.sql` e `00014_avatars_storage.sql`).
+- As migrations SQL ficam versionadas em [`supabase/migrations/`](./supabase/migrations/) (incluindo `00012_pix_and_payments.sql`, `00013_guest_invites.sql`, `00014_avatars_storage.sql` e `00015_mensalistas_and_cashbox.sql`).
 - As Edge Functions ficam em [`supabase/functions/`](./supabase/functions/): `admin-reset-password` (redefinição de senha por admins) e `gemini-assistant` (sorteio IA e busca Maps protegidos no servidor).

@@ -13,6 +13,7 @@ import PendingRatingsModal from './components/PendingRatingsModal';
 import AddGuestModal from './components/AddGuestModal';
 import RemoveGuestModal from './components/RemoveGuestModal';
 import AdminResetPasswordModal from './components/AdminResetPasswordModal';
+import CashboxModal from './components/CashboxModal';
 
 import { supabase } from './services/supabase';
 
@@ -38,6 +39,7 @@ const App: React.FC = () => {
   const [isRemoveGuestModalOpen, setIsRemoveGuestModalOpen] = useState(false);
   const [removeGuestMatchId, setRemoveGuestMatchId] = useState<string | null>(null);
   const [isAdminResetPasswordOpen, setIsAdminResetPasswordOpen] = useState(false);
+  const [isCashboxModalOpen, setIsCashboxModalOpen] = useState(false);
 
   const [allUsers, setAllUsers] = useState<Record<string, User>>({});
 
@@ -123,6 +125,7 @@ const App: React.FC = () => {
             paid: Boolean(mp.paid),
             isGuest: Boolean(mp.is_guest),
             invitedBy: mp.invited_by || undefined,
+            isMonthly: Boolean(user?.isMonthly),
             joinedAt: new Date(mp.joined_at).getTime()
           };
         }),
@@ -142,7 +145,7 @@ const App: React.FC = () => {
       // Busca leve com avatar_url (ignora base64 legado de vários MB e exibe URLs reais do Storage/DiceBear)
       const { data, error } = await supabase
         .from('users')
-        .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin"')
+        .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin", is_monthly')
         .in('id', userIds);
       
       if (error) throw error;
@@ -157,7 +160,8 @@ const App: React.FC = () => {
           position: u.position,
           rating: u.rating,
           weight: u.weight,
-          isAdmin: u.isAdmin
+          isAdmin: u.isAdmin,
+          isMonthly: Boolean(u.is_monthly)
         };
       });
       setAllUsers(prev => ({ ...prev, ...userMap }));
@@ -173,7 +177,7 @@ const App: React.FC = () => {
     try {
       const { data, error } = await supabase
         .from('users')
-        .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin"')
+        .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin", is_monthly')
         .order('rating', { ascending: false })
         .limit(200); // Suporta toda a base atual com folga
       
@@ -189,7 +193,8 @@ const App: React.FC = () => {
           position: u.position,
           rating: u.rating,
           weight: u.weight,
-          isAdmin: u.isAdmin
+          isAdmin: u.isAdmin,
+          isMonthly: Boolean(u.is_monthly)
         };
       });
       setAllUsers(prev => ({ ...prev, ...userMap }));
@@ -391,7 +396,7 @@ const App: React.FC = () => {
 
         const { data: freshUser } = await supabase
           .from('users')
-          .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin"')
+          .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin", is_monthly')
           .eq('id', session.user.id)
           .single();
 
@@ -404,7 +409,8 @@ const App: React.FC = () => {
             rating: freshUser.rating,
             position: freshUser.position,
             weight: freshUser.weight,
-            isAdmin: freshUser.isAdmin
+            isAdmin: freshUser.isAdmin,
+            isMonthly: Boolean((freshUser as any).is_monthly)
           };
           setCurrentUser(syncedUser);
           setAllUsers(prev => ({ ...prev, [syncedUser.id]: syncedUser }));
@@ -883,15 +889,69 @@ const App: React.FC = () => {
         throw error;
       }
 
+      // Sincroniza automaticamente com o Livro Caixa da Pelada
+      const targetMatch = matches.find(m => m.id === matchId);
+      const targetPlayer = targetMatch?.players.find(p => p.userId === userId);
+      if (targetMatch && targetMatch.pricePerPlayer > 0) {
+        if (paid) {
+          const { data: existingTx } = await supabase
+            .from('cash_transactions')
+            .select('id')
+            .eq('match_id', matchId)
+            .eq('user_id', userId)
+            .eq('category', 'Avulso')
+            .limit(1);
+
+          if (!existingTx || existingTx.length === 0) {
+            await supabase.from('cash_transactions').insert([
+              {
+                type: 'income',
+                category: 'Avulso',
+                description: `Avulso — ${targetPlayer?.name || 'Jogador'} (${targetMatch.title})`,
+                amount: targetMatch.pricePerPlayer,
+                date: targetMatch.date,
+                match_id: matchId,
+                user_id: userId,
+                created_by: currentUser.id,
+              },
+            ]);
+          }
+        } else {
+          await supabase
+            .from('cash_transactions')
+            .delete()
+            .eq('match_id', matchId)
+            .eq('user_id', userId)
+            .eq('category', 'Avulso');
+        }
+      }
+
       setMatches(prev => prev.map(m => m.id !== matchId ? m : {
         ...m,
         players: m.players.map(p => p.userId === userId ? { ...p, paid } : p)
       }));
-      showToast(paid ? 'Pagamento confirmado! 💰' : 'Pagamento desmarcado.');
+      showToast(paid ? 'Pagamento confirmado e lançado no Caixa! 💰' : 'Pagamento desmarcado e estornado do Caixa.');
     } catch (error) {
       console.error('Erro ao atualizar pagamento:', error);
       showToast('Erro ao atualizar status de pagamento.');
     }
+  };
+
+  const handleUserMonthlyChanged = (userId: string, isMonthly: boolean) => {
+    setAllUsers(prev =>
+      prev[userId] ? { ...prev, [userId]: { ...prev[userId], isMonthly } } : prev
+    );
+    if (currentUser && currentUser.id === userId) {
+      const updated = { ...currentUser, isMonthly };
+      setCurrentUser(updated);
+      localStorage.setItem('futsalbado_user', JSON.stringify(updated));
+    }
+    setMatches(prev =>
+      prev.map(m => ({
+        ...m,
+        players: m.players.map(p => (p.userId === userId ? { ...p, isMonthly } : p)),
+      }))
+    );
   };
 
   const openGuestModal = (matchId: string) => {
@@ -1157,6 +1217,10 @@ const App: React.FC = () => {
             fetchHistoryMatches();
             setIsHistoryModalOpen(true);
           }} 
+          onShowCashbox={() => {
+            fetchAllUsers();
+            setIsCashboxModalOpen(true);
+          }}
           onOpenPendingRatings={() => setIsPendingRatingsModalOpen(true)}
           pendingRatingsCount={pendingMatchesToRate.length}
           onLogout={handleLogout}
@@ -1362,6 +1426,15 @@ const App: React.FC = () => {
       {isAdminResetPasswordOpen && currentUser?.isAdmin && (
         <AdminResetPasswordModal
           onClose={() => setIsAdminResetPasswordOpen(false)}
+        />
+      )}
+
+      {isCashboxModalOpen && (
+        <CashboxModal
+          currentUser={currentUser}
+          users={Object.values(allUsers)}
+          onClose={() => setIsCashboxModalOpen(false)}
+          onUserMonthlyChanged={handleUserMonthlyChanged}
         />
       )}
     </div>

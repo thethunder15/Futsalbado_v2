@@ -123,7 +123,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, pendingInvite }) => {
       // Buscar o perfil com avatar_url leve (evita timeout em fotos legadas de até 8MB)
       let profileRes = await supabase
         .from('users')
-        .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin"')
+        .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin", is_monthly')
         .eq('id', authUser.id)
         .single();
 
@@ -132,7 +132,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, pendingInvite }) => {
         await new Promise(r => setTimeout(r, 500));
         profileRes = await supabase
           .from('users')
-          .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin"')
+          .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin", is_monthly')
           .eq('id', authUser.id)
           .single();
       }
@@ -153,6 +153,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, pendingInvite }) => {
         rating: u.rating,
         weight: u.weight,
         isAdmin: u.isAdmin,
+        isMonthly: Boolean(u.is_monthly),
       });
     } catch (error: any) {
       console.error('Erro no login:', error);

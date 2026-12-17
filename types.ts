@@ -8,6 +8,7 @@ export interface User {
   position: 'Goleiro' | 'Zagueiro' | 'Lateral' | 'Meio' | 'Atacante';
   weight?: number; // Peso em kg
   isAdmin?: boolean;
+  isMonthly?: boolean;
 }
 
 export interface PlayerEntry {
@@ -22,6 +23,7 @@ export interface PlayerEntry {
   paid?: boolean;
   isGuest?: boolean;
   invitedBy?: string;
+  isMonthly?: boolean;
 }
 
 export interface Match {
@@ -56,5 +58,18 @@ export interface PlayerRating {
   raterId: string;
   ratedId: string;
   rating: number;
+  createdAt?: string;
+}
+
+export interface CashTransaction {
+  id: string;
+  type: 'income' | 'expense';
+  category: string;
+  description: string;
+  amount: number;
+  date: string;
+  matchId?: string | null;
+  userId?: string | null;
+  createdBy?: string | null;
   createdAt?: string;
 }

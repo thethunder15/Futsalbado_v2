@@ -48,7 +48,12 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
   const myEntry = match.players.find(p => p.userId === currentUserId);
   const isWaitlisted = myEntry?.status === 'pendente';
   const isFull = confirmedPlayers.length >= match.maxPlayers;
-  const paidCount = confirmedPlayers.filter(p => p.paid).length;
+  const isPlayerMonthly = (p: { userId: string; isMonthly?: boolean }) =>
+    Boolean(p.isMonthly || allUsers[p.userId]?.isMonthly);
+  const casualPlayers = confirmedPlayers.filter(
+    p => !isPlayerMonthly(p) && !p.name.toLowerCase().startsWith('goleiro ap')
+  );
+  const paidCount = casualPlayers.filter(p => p.paid).length;
 
   const formatPrice = (value: number) => {
     const num = Number(value) || 0;
@@ -574,9 +579,12 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {isAdmin && confirmedPlayers.length > 0 && (
-                <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 px-2 py-0.5 rounded-lg uppercase">
-                  💰 {paidCount}/{confirmedPlayers.length}
+              {isAdmin && casualPlayers.length > 0 && (
+                <span
+                  title="Avulsos pagos"
+                  className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 px-2 py-0.5 rounded-lg uppercase"
+                >
+                  💰 {paidCount}/{casualPlayers.length}
                 </span>
               )}
               <span className="text-xs font-black text-[#f16d22] uppercase tracking-wider">{confirmedPlayers.length}/{match.maxPlayers}</span>
@@ -594,6 +602,8 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
           {confirmedPlayers.map(p => {
             const isMe = p.userId === currentUserId;
             const isUserOrganizer = p.userId === match.organizerId;
+            const isMonthly = isPlayerMonthly(p);
+            const isRentedGoalie = p.name.toLowerCase().startsWith('goleiro ap');
             return (
               <div
                 key={p.userId}
@@ -608,7 +618,19 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                   {isUserOrganizer && (
                     <span title="Organizador" className="text-yellow-500 drop-shadow-sm filter">👑</span>
                   )}
-                  {p.isGuest && (
+                  {isMonthly && (
+                    <span
+                      title="Jogador Mensalista (isento de avulso)"
+                      className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full ${
+                        isMe
+                          ? 'bg-white/25 text-white'
+                          : 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300'
+                      }`}
+                    >
+                      ⭐ Mensalista
+                    </span>
+                  )}
+                  {p.isGuest && !isMonthly && (
                     <span
                       title="Entrou como Convidado"
                       className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full ${
@@ -622,16 +644,16 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                   )}
                 </span>
                 {isMe && <span className="text-[9px] font-black opacity-80 ml-0.5 tracking-tighter">(VOCÊ)</span>}
-                {p.paid && !isAdmin && (
+                {!isMonthly && !isRentedGoalie && p.paid && !isAdmin && (
                   <span title="Pagamento confirmado" className="text-[9px] font-black bg-emerald-500 text-white px-1.5 py-0.5 rounded-full ml-0.5">
                     ✓ Pago
                   </span>
                 )}
-                {isAdmin && onTogglePaid && (
+                {!isMonthly && !isRentedGoalie && isAdmin && onTogglePaid && (
                   <button
                     type="button"
                     onClick={() => onTogglePaid(p.userId, !p.paid)}
-                    title={p.paid ? 'Marcar como não pago' : 'Marcar como pago'}
+                    title={p.paid ? 'Marcar como não pago (estorna do caixa)' : 'Marcar avulso como pago (lança no caixa)'}
                     className={`ml-1 text-[9px] font-black px-1.5 py-0.5 rounded-full transition-all ${
                       p.paid
                         ? 'bg-emerald-500 text-white hover:bg-emerald-600'
