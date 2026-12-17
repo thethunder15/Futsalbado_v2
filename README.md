@@ -14,13 +14,14 @@
 
 ### 🔐 Autenticação & Perfis de Atletas
 - **Cadastro e Login por Telefone (WhatsApp):** autenticação via Supabase Auth com normalização automática de telefone (suporte inclusive a preenchimento automático com `+55`), retry em falhas transitórias e sincronização de perfil com o banco.
-- **Perfil Completo:** nome/apelido, posição (`Goleiro`, `Zagueiro`, `Lateral`, `Meio`, `Atacante`), peso em kg, nota de habilidade (`1.0` a `5.0`), foto da câmera/galeria com compressão automática (`256×256`) ou avatar gerado.
+- **Perfil Completo:** nome/apelido, posição (`Goleiro`, `Zagueiro`, `Lateral`, `Meio`, `Atacante`), peso em kg, nota de habilidade (`1.0` a `5.0`), foto da câmera/galeria compactada (`256×256`) e armazenada no **Supabase Storage** (bucket público `avatars` com coluna otimizada `avatar_url`) ou avatar gerado.
 - **Segurança na Redefinição de Senha:** administradores podem redefinir a senha de jogadores através da **Edge Function** segura `admin-reset-password` (com validação de `isAdmin` no servidor — sem expor `SERVICE_ROLE_KEY` no frontend).
 
 ### 📅 Agenda de Partidas, GPS e Controle Financeiro
 - **Gestão de Peladas (Admins):** criação, edição, encerramento com placar e exclusão de partidas com data, horário, limite de vagas, valor avulso (suporte a centavos) e **Chave Pix opcional**.
 - **Geolocalizador Inteligente & WhatsApp:** busca de quadras/arenas combinando **Google Maps Grounding (Gemini)** + **OpenStreetMap (Nominatim)** com preview no mapa, opção de colar link direto do Google Maps e botão **Convocar** que sempre inclui o link do GPS e a Chave Pix formatados para o WhatsApp (com deep link `/#match=<id>`).
-- **Controle de Pagamentos (Pix):** botão **Copiar Pix** em 1 clique no card da partida e marcação de **Pago (`✓ Pago`)** pelos administradores em cada jogador confirmado, com contador em tempo real (`💰 X/Y`).
+- **Controle de Pagamentos & QR Code Pix:** botão **📱 QR Code** com gerador oficial **BR Code (EMV/CRC16)** 100% local já preenchido com o valor exato da pelada, **Pix Copia e Cola**, botão **Copiar Pix** e marcação de **Pago (`✓ Pago`)** pelos administradores com contador em tempo real (`💰 X/Y`).
+- **Previsão Clima no Card:** exibição automática de temperatura e chance de chuva para a data e horário da partida via **Open-Meteo** (gratuito e sem chave de API).
 
 ### ⏳ Presença, Lista de Espera e Tempo Real
 - **Confirmação em 1 Clique + Lista de Espera:** quando a partida atinge o limite de vagas, novos jogadores entram automaticamente na **Lista de Espera** (`⏳`). Se um confirmado cancelar, a vaga é liberada para o próximo da fila.
@@ -34,6 +35,7 @@
 ### 🤖 Sorteio Equilibrado por IA (Gemini + Fallback Local)
 - O botão **"SORTEIA AI"** envia os confirmados (posição, habilidade e peso em kg) para o **Google Gemini (`gemini-2.5-flash`)**, gerando duas equipes equilibradas (**Colete Amarelo** vs **Colete Laranja**) com justificativa técnica.
 - **Fallback Local Inteligente:** caso a API esteja indisponível, um algoritmo local equilibra os times automaticamente por posição, rating e peso físico.
+- **Troca Rápida no Sorteio (Swap) & Equilíbrio:** administradores podem trocar 2 jogadores entre **Colete Amarelo** e **Colete Laranja** com 1 toque, visualizando em tempo real a soma de habilidade (`⭐`) e peso (`⚖️ kg`) de cada equipe.
 - **Compartilhar Times:** botão **Copiar Times** no card do sorteio para colar a escalação pronta direto no grupo do WhatsApp.
 
 ### 🧤 Goleiros de Aluguel (Goleiro Ap)
@@ -44,16 +46,16 @@
 - **Ranking de Atletas:** classificação rápida de todos os jogadores ativos ordenados por desempenho.
 - **Histórico & Estatísticas:** placar geral **Amarelo vs Laranja**, resumo de jogos, empates, **Suas Presenças**, listagem completa de todas as peladas finalizadas e expansão de escalações por jogo.
 
-### 📱 PWA Instalável & Modo Escuro
-- Suporte a instalação na tela inicial do celular (`manifest.json` + Service Worker network-first) e alternância entre **Modo Claro** e **Modo Escuro**.
+### 📱 PWA Instalável, Modo Escuro e Versionamento
+- Suporte a instalação na tela inicial do celular (`manifest.json` + Service Worker network-first), alternância entre **Modo Claro** e **Modo Escuro**, controle de versão semântico sincronizado com `package.json` exibido na interface e histórico de releases em [`CHANGELOG.md`](./CHANGELOG.md).
 
 ---
 
 ## 🛠️ Tecnologias Utilizadas
 
-- **Frontend:** React 19, TypeScript, TailwindCSS, Vite 6, PWA
-- **Inteligência Artificial & Mapas:** Google Gemini SDK (`@google/genai` — `gemini-2.5-flash`) + OpenStreetMap Nominatim
-- **Backend & Banco de Dados:** Supabase (PostgreSQL, Auth, Row Level Security, Triggers, Realtime e Edge Functions)
+- **Frontend:** React 19, TypeScript, TailwindCSS, Vite 6, PWA, `qrcode` (Pix BR Code)
+- **Inteligência Artificial, Mapas & Clima:** Google Gemini SDK (`@google/genai` — `gemini-2.5-flash`), OpenStreetMap Nominatim e Open-Meteo
+- **Backend & Banco de Dados:** Supabase (PostgreSQL, Auth, Storage, Row Level Security, Triggers, Realtime e Edge Functions)
 - **Hospedagem:** Vercel
 
 ---
@@ -85,5 +87,5 @@ Pré-requisito: **Node.js 18+**.
 - `npm run preview` — pré-visualiza o build de produção localmente
 
 ### Banco de Dados & Edge Functions
-- As migrations SQL ficam versionadas em [`supabase/migrations/`](./supabase/migrations/) (incluindo `00012_pix_and_payments.sql` e `00013_guest_invites.sql`).
+- As migrations SQL ficam versionadas em [`supabase/migrations/`](./supabase/migrations/) (incluindo `00012_pix_and_payments.sql`, `00013_guest_invites.sql` e `00014_avatars_storage.sql`).
 - A Edge Function de redefinição de senha por administradores fica em [`supabase/functions/admin-reset-password/index.ts`](./supabase/functions/admin-reset-password/index.ts).

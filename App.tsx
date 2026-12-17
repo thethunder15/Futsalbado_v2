@@ -139,10 +139,10 @@ const App: React.FC = () => {
   const fetchUsersByIds = async (userIds: string[]) => {
     if (userIds.length === 0) return {};
     try {
-      // Não buscamos a coluna avatar em lote pois há fotos legadas muito pesadas (até 8MB em base64)
+      // Busca leve com avatar_url (ignora base64 legado de vários MB e exibe URLs reais do Storage/DiceBear)
       const { data, error } = await supabase
         .from('users')
-        .select('id, name, phone, position, rating, weight, "isAdmin"')
+        .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin"')
         .in('id', userIds);
       
       if (error) throw error;
@@ -153,7 +153,7 @@ const App: React.FC = () => {
           id: u.id,
           name: u.name,
           phone: u.phone,
-          avatar: allUsers[u.id]?.avatar || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${u.id}`,
+          avatar: u.avatar_url || allUsers[u.id]?.avatar || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${u.id}`,
           position: u.position,
           rating: u.rating,
           weight: u.weight,
@@ -173,7 +173,7 @@ const App: React.FC = () => {
     try {
       const { data, error } = await supabase
         .from('users')
-        .select('id, name, phone, position, rating, weight, "isAdmin"')
+        .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin"')
         .order('rating', { ascending: false })
         .limit(200); // Suporta toda a base atual com folga
       
@@ -185,7 +185,7 @@ const App: React.FC = () => {
           id: u.id,
           name: u.name,
           phone: u.phone,
-          avatar: allUsers[u.id]?.avatar || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${u.id}`,
+          avatar: u.avatar_url || allUsers[u.id]?.avatar || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${u.id}`,
           position: u.position,
           rating: u.rating,
           weight: u.weight,
@@ -391,7 +391,7 @@ const App: React.FC = () => {
 
         const { data: freshUser } = await supabase
           .from('users')
-          .select('id, name, phone, position, rating, weight, "isAdmin"')
+          .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin"')
           .eq('id', session.user.id)
           .single();
 
@@ -400,7 +400,7 @@ const App: React.FC = () => {
             id: freshUser.id,
             name: freshUser.name,
             phone: freshUser.phone,
-            avatar: localUser.avatar || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${freshUser.id}`,
+            avatar: (freshUser as any).avatar_url || localUser.avatar || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${freshUser.id}`,
             rating: freshUser.rating,
             position: freshUser.position,
             weight: freshUser.weight,
@@ -618,28 +618,61 @@ const App: React.FC = () => {
 
   const handleUpdateProfile = async (updatedUser: User) => {
     try {
+      let finalAvatar = updatedUser.avatar;
+
+      // Se for foto nova em base64 (câmera/galeria), envia para o Supabase Storage (bucket público 'avatars')
+      if (finalAvatar && finalAvatar.startsWith('data:image/')) {
+        try {
+          const response = await fetch(finalAvatar);
+          const blob = await response.blob();
+          const filePath = `${updatedUser.id}/avatar.jpg`;
+          const { error: uploadError } = await supabase.storage
+            .from('avatars')
+            .upload(filePath, blob, {
+              upsert: true,
+              contentType: 'image/jpeg',
+              cacheControl: '3600',
+            });
+
+          if (!uploadError) {
+            const { data: publicUrlData } = supabase.storage
+              .from('avatars')
+              .getPublicUrl(filePath);
+            if (publicUrlData?.publicUrl) {
+              finalAvatar = `${publicUrlData.publicUrl}?t=${Date.now()}`;
+            }
+          } else {
+            console.warn('Fallback: não foi possível enviar ao Storage, salvando inline:', uploadError);
+          }
+        } catch (storageErr) {
+          console.warn('Erro ao enviar avatar para Storage:', storageErr);
+        }
+      }
+
+      const savedUser: User = { ...updatedUser, avatar: finalAvatar };
+
       // 1. Atualizar no Supabase
       const { error } = await supabase
         .from('users')
         .update({
-          name: updatedUser.name,
-          position: updatedUser.position,
-          rating: updatedUser.rating,
-          weight: updatedUser.weight,
-          avatar: updatedUser.avatar
+          name: savedUser.name,
+          position: savedUser.position,
+          rating: savedUser.rating,
+          weight: savedUser.weight,
+          avatar: savedUser.avatar
         })
-        .eq('id', updatedUser.id);
+        .eq('id', savedUser.id);
 
       if (error) throw error;
 
       // 2. Atualizar estado local
-      setCurrentUser(updatedUser);
-      setAllUsers(prev => ({ ...prev, [updatedUser.id]: updatedUser }));
-      localStorage.setItem('futsalbado_user', JSON.stringify(updatedUser));
+      setCurrentUser(savedUser);
+      setAllUsers(prev => ({ ...prev, [savedUser.id]: savedUser }));
+      localStorage.setItem('futsalbado_user', JSON.stringify(savedUser));
 
       setMatches(prev => prev.map(match => ({
         ...match,
-        players: match.players.map(p => p.userId === updatedUser.id ? { ...p, name: updatedUser.name } : p)
+        players: match.players.map(p => p.userId === savedUser.id ? { ...p, name: savedUser.name, avatar: savedUser.avatar } : p)
       })));
 
       setIsProfileModalOpen(false);
@@ -1205,6 +1238,11 @@ const App: React.FC = () => {
             </div>
           )}
         </div>
+        <footer className="mt-12 pb-6 text-center">
+          <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-600">
+            Futsalbado • v{__APP_VERSION__}
+          </p>
+        </footer>
       </main>
 
       <div className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-[100] transition-all duration-500 transform w-[90%] max-w-sm ${toast.visible ? 'translate-y-0 opacity-100' : 'translate-y-12 opacity-0 pointer-events-none'}`}>

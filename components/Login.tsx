@@ -120,10 +120,10 @@ const Login: React.FC<LoginProps> = ({ onLogin, pendingInvite }) => {
         return;
       }
 
-      // Buscar o perfil SEM a coluna avatar primeiro (instantâneo, evita timeout em fotos legadas de até 8MB)
+      // Buscar o perfil com avatar_url leve (evita timeout em fotos legadas de até 8MB)
       let profileRes = await supabase
         .from('users')
-        .select('id, name, phone, position, rating, weight, "isAdmin"')
+        .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin"')
         .eq('id', authUser.id)
         .single();
 
@@ -132,7 +132,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, pendingInvite }) => {
         await new Promise(r => setTimeout(r, 500));
         profileRes = await supabase
           .from('users')
-          .select('id, name, phone, position, rating, weight, "isAdmin"')
+          .select('id, name, phone, avatar_url, position, rating, weight, "isAdmin"')
           .eq('id', authUser.id)
           .single();
       }
@@ -148,7 +148,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, pendingInvite }) => {
         id: u.id,
         name: u.name,
         phone: u.phone,
-        avatar: `https://api.dicebear.com/7.x/pixel-art/svg?seed=${u.id}`,
+        avatar: u.avatar_url || `https://api.dicebear.com/7.x/pixel-art/svg?seed=${u.id}`,
         position: u.position,
         rating: u.rating,
         weight: u.weight,
@@ -615,7 +615,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, pendingInvite }) => {
         </button>
 
         <p className="mt-8 text-[9px] text-gray-400 dark:text-gray-600 font-bold uppercase tracking-tight">
-          Exclusivo para os membros do Futsalbado
+          Exclusivo para os membros do Futsalbado • v{__APP_VERSION__}
         </p>
       </div>
     </div>

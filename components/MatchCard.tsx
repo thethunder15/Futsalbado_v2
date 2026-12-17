@@ -1,9 +1,11 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Match, User, TeamDraft } from '../types';
 import { balanceTeams } from '../services/gemini';
+import { getMatchWeather, WeatherForecast } from '../services/weather';
 import { supabase } from '../services/supabase';
 import WhistleIcon from './WhistleIcon';
+import PixModal from './PixModal';
 
 interface MatchCardProps {
   match: Match;
@@ -28,6 +30,11 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
   const [copied, setCopied] = useState(false);
   const [copiedDraft, setCopiedDraft] = useState(false);
   const [copiedPix, setCopiedPix] = useState(false);
+  const [showPixModal, setShowPixModal] = useState(false);
+  const [weather, setWeather] = useState<WeatherForecast | null>(null);
+  const [isSwapMode, setIsSwapMode] = useState(false);
+  const [swapSelection, setSwapSelection] = useState<{ team: 'amarelo' | 'laranja'; name: string } | null>(null);
+  const [isSavingSwap, setIsSavingSwap] = useState(false);
   const [showAlert, setShowAlert] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showEarlyFinishConfirm, setShowEarlyFinishConfirm] = useState(false);
@@ -46,6 +53,81 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
   const formatPrice = (value: number) => {
     const num = Number(value) || 0;
     return num.toFixed(2).replace('.', ',');
+  };
+
+  useEffect(() => {
+    if (match.status === 'finished') return;
+    let active = true;
+    getMatchWeather(match.date, match.time, match.location, match.locationUri).then((forecast) => {
+      if (active) setWeather(forecast);
+    });
+    return () => {
+      active = false;
+    };
+  }, [match.date, match.time, match.location, match.locationUri, match.status]);
+
+  const computeTeamMetrics = (teamNames: string[]) => {
+    let totalRating = 0;
+    let totalWeight = 0;
+    teamNames.forEach((name) => {
+      const p = match.players.find((pl) => pl.name === name);
+      const u = p ? allUsers[p.userId] : undefined;
+      totalRating += Number(u?.rating ?? p?.rating ?? 3);
+      totalWeight += Number(u?.weight ?? p?.weight ?? 75);
+    });
+    return {
+      totalRating: totalRating.toFixed(1),
+      totalWeight: Math.round(totalWeight),
+    };
+  };
+
+  const handleSwapPlayerClick = async (team: 'amarelo' | 'laranja', name: string) => {
+    if (!isSwapMode || !draft || isSavingSwap) return;
+
+    if (!swapSelection) {
+      setSwapSelection({ team, name });
+      return;
+    }
+
+    // Se clicar no mesmo jogador ou no mesmo time, apenas troca a seleção
+    if (swapSelection.team === team) {
+      if (swapSelection.name === name) {
+        setSwapSelection(null);
+      } else {
+        setSwapSelection({ team, name });
+      }
+      return;
+    }
+
+    // Troca 1 jogador do Amarelo com 1 do Laranja
+    const amareloName = team === 'amarelo' ? name : swapSelection.name;
+    const laranjaName = team === 'laranja' ? name : swapSelection.name;
+
+    const newAmarelo = draft.teamAmarelo.map((n) => (n === amareloName ? laranjaName : n));
+    const newLaranja = draft.teamLaranja.map((n) => (n === laranjaName ? amareloName : n));
+
+    setIsSavingSwap(true);
+    try {
+      const { error } = await supabase
+        .from('team_drafts')
+        .upsert(
+          {
+            match_id: match.id,
+            team_amarelo: newAmarelo,
+            team_laranja: newLaranja,
+            justification: draft.justification,
+          },
+          { onConflict: 'match_id' }
+        );
+      if (error) throw error;
+      setSwapSelection(null);
+      onDraftSaved();
+    } catch (err) {
+      console.error('Erro ao trocar jogadores:', err);
+      alert('Não foi possível salvar a troca. Tente novamente.');
+    } finally {
+      setIsSavingSwap(false);
+    }
   };
 
   // Função auxiliar para formatar a data (YYYY-MM-DD -> DD/MM/YYYY) sem usar Date() puro, que causa bugs de fuso horário
@@ -385,7 +467,7 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4 mb-6">
+        <div className={`grid ${weather ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'} gap-3 sm:gap-4 mb-6`}>
           <div className="flex items-center gap-3 p-4 bg-gray-50 dark:bg-[#262626] rounded-2xl border border-gray-100 dark:border-[#333333]">
             <div className="text-xl">📅</div>
             <div>
@@ -400,10 +482,24 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
               <p className="text-sm font-bold text-gray-900 dark:text-gray-200 uppercase italic">{match.time}</p>
             </div>
           </div>
+          {weather && (
+            <div
+              className="col-span-2 sm:col-span-1 flex items-center gap-3 p-4 bg-sky-50/70 dark:bg-sky-900/10 rounded-2xl border border-sky-200/70 dark:border-sky-900/30"
+              title={`Previsão para ${getFormattedDate(match.date)} às ${match.time}: ${weather.label}`}
+            >
+              <div className="text-xl">{weather.emoji}</div>
+              <div className="min-w-0">
+                <p className="text-[10px] text-sky-700 dark:text-sky-400 uppercase font-black tracking-widest truncate">Previsão Clima</p>
+                <p className="text-sm font-bold text-gray-900 dark:text-gray-200 italic truncate">
+                  {weather.tempC}°C <span className="text-[11px] font-bold text-sky-600 dark:text-sky-400 not-italic">• 💧{weather.rainChance}%</span>
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         {match.pixKey && (
-          <div className="mb-6 flex items-center justify-between gap-3 p-3.5 bg-emerald-50 dark:bg-emerald-900/10 rounded-2xl border border-emerald-200 dark:border-emerald-900/30">
+          <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-emerald-50 dark:bg-emerald-900/10 rounded-2xl border border-emerald-200 dark:border-emerald-900/30">
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="text-lg shrink-0">💠</span>
               <div className="min-w-0">
@@ -411,17 +507,26 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                 <p className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate">{match.pixKey}</p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleCopyPix}
-              className={`shrink-0 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase italic transition-all ${
-                copiedPix
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-emerald-500 hover:bg-emerald-600 text-white'
-              }`}
-            >
-              {copiedPix ? '✓ Copiado!' : 'Copiar Pix'}
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowPixModal(true)}
+                className="px-3 py-1.5 rounded-xl text-[10px] font-black uppercase italic bg-white dark:bg-[#262626] text-emerald-700 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800 hover:bg-emerald-500 hover:text-white transition-all"
+              >
+                📱 QR Code
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyPix}
+                className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase italic transition-all ${
+                  copiedPix
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-emerald-500 hover:bg-emerald-600 text-white'
+                }`}
+              >
+                {copiedPix ? '✓ Copiado!' : 'Copiar Pix'}
+              </button>
+            </div>
           </div>
         )}
 
@@ -644,21 +749,60 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                 )}
               </h4>
               <div className="h-0.5 flex-1 mx-2 bg-[#f16d22]/10 hidden sm:block"></div>
-              <button
-                type="button"
-                onClick={handleCopyDraft}
-                className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase italic transition-all border ${
-                  copiedDraft
-                    ? 'bg-green-500 border-green-600 text-white'
-                    : 'bg-white dark:bg-[#262626] border-[#f16d22]/30 text-[#f16d22] hover:bg-[#f16d22] hover:text-white'
-                }`}
-              >
-                {copiedDraft ? '✓ Times Copiados!' : '📋 Copiar Times'}
-              </button>
+              <div className="flex items-center gap-2">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsSwapMode((v) => !v);
+                      setSwapSelection(null);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase italic transition-all border ${
+                      isSwapMode
+                        ? 'bg-[#f16d22] border-[#f16d22] text-white'
+                        : 'bg-white dark:bg-[#262626] border-gray-200 dark:border-[#333] text-gray-600 dark:text-gray-300 hover:border-[#f16d22] hover:text-[#f16d22]'
+                    }`}
+                  >
+                    {isSwapMode ? '✓ Concluir Troca' : '🔄 Trocar'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyDraft}
+                  className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase italic transition-all border ${
+                    copiedDraft
+                      ? 'bg-green-500 border-green-600 text-white'
+                      : 'bg-white dark:bg-[#262626] border-[#f16d22]/30 text-[#f16d22] hover:bg-[#f16d22] hover:text-white'
+                  }`}
+                >
+                  {copiedDraft ? '✓ Times Copiados!' : '📋 Copiar Times'}
+                </button>
+              </div>
             </div>
+            {isSwapMode && (
+              <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-orange-100/70 dark:bg-orange-900/20 border border-[#f16d22]/30 text-[11px] font-bold text-[#f16d22] flex items-center justify-between gap-2">
+                <span>
+                  {isSavingSwap
+                    ? 'Salvando troca...'
+                    : swapSelection
+                      ? `Selecionado: ${swapSelection.name} (${swapSelection.team === 'amarelo' ? 'Amarelo' : 'Laranja'}). Agora toque em 1 jogador do outro time.`
+                      : 'Toque em 1 jogador do Colete Amarelo e 1 do Colete Laranja para trocar de time.'}
+                </span>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
               <div className="bg-yellow-50 dark:bg-yellow-900/10 p-4 rounded-2xl shadow-sm border border-yellow-200 dark:border-yellow-900/30">
-                <p className="text-[10px] font-black text-yellow-600 dark:text-yellow-500 uppercase tracking-widest mb-3 border-b border-yellow-200 dark:border-yellow-900/30 pb-2">Colete Amarelo</p>
+                <div className="flex items-center justify-between mb-3 border-b border-yellow-200 dark:border-yellow-900/30 pb-2">
+                  <p className="text-[10px] font-black text-yellow-600 dark:text-yellow-500 uppercase tracking-widest">Colete Amarelo</p>
+                  {(() => {
+                    const m = computeTeamMetrics(draft.teamAmarelo);
+                    return (
+                      <span className="text-[9px] font-black text-yellow-700/80 dark:text-yellow-400/80">
+                        ⭐ {m.totalRating} • ⚖️ {m.totalWeight}kg
+                      </span>
+                    );
+                  })()}
+                </div>
                 <div className="space-y-2">
                   {['Goleiro', 'Zagueiro', 'Lateral', 'Meio', 'Atacante'].map(position => {
                     const playersInPosition = draft.teamAmarelo
@@ -672,12 +816,27 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                       <div key={`amarelo-${position}`} className="mb-2">
                         <span className="text-[8px] font-black uppercase tracking-widest text-yellow-700/60 dark:text-yellow-500/60 block mb-1">{position}s</span>
                         <ul className="text-xs font-bold text-gray-700 dark:text-gray-300 space-y-1">
-                          {playersInPosition.map((p, index) => (
-                            <li key={`amarelo-${p!.userId}-${index}`} className="flex items-center justify-between bg-yellow-100/50 dark:bg-yellow-900/20 px-2 py-1.5 rounded-lg border border-yellow-200/50 dark:border-yellow-700/30">
-                              <span className="flex items-center gap-1.5">⚽ {p!.name}</span>
-                              <span className="text-[9px] px-1.5 py-0.5 bg-yellow-200 dark:bg-yellow-800 rounded font-black uppercase text-yellow-800 dark:text-yellow-200">{position.substring(0, 3)}</span>
-                            </li>
-                          ))}
+                          {playersInPosition.map((p, index) => {
+                            const isSelected = isSwapMode && swapSelection?.team === 'amarelo' && swapSelection.name === p!.name;
+                            return (
+                              <li
+                                key={`amarelo-${p!.userId}-${index}`}
+                                onClick={() => handleSwapPlayerClick('amarelo', p!.name)}
+                                className={`flex items-center justify-between px-2 py-1.5 rounded-lg border transition-all ${
+                                  isSwapMode ? 'cursor-pointer hover:scale-[1.01]' : ''
+                                } ${
+                                  isSelected
+                                    ? 'bg-[#f16d22] text-white border-[#f16d22] ring-2 ring-[#f16d22]/40'
+                                    : 'bg-yellow-100/50 dark:bg-yellow-900/20 border-yellow-200/50 dark:border-yellow-700/30'
+                                }`}
+                              >
+                                <span className="flex items-center gap-1.5">⚽ {p!.name}</span>
+                                <span className={`text-[9px] px-1.5 py-0.5 rounded font-black uppercase ${isSelected ? 'bg-white/25 text-white' : 'bg-yellow-200 dark:bg-yellow-800 text-yellow-800 dark:text-yellow-200'}`}>
+                                  {position.substring(0, 3)}
+                                </span>
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     );
@@ -701,7 +860,17 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                 </div>
               </div>
               <div className="bg-orange-50 dark:bg-orange-900/10 p-4 rounded-2xl shadow-sm border border-orange-200 dark:border-orange-900/30">
-                <p className="text-[10px] font-black text-[#f16d22] uppercase tracking-widest mb-3 border-b border-orange-200 dark:border-orange-900/30 pb-2">Colete Laranja</p>
+                <div className="flex items-center justify-between mb-3 border-b border-orange-200 dark:border-orange-900/30 pb-2">
+                  <p className="text-[10px] font-black text-[#f16d22] uppercase tracking-widest">Colete Laranja</p>
+                  {(() => {
+                    const m = computeTeamMetrics(draft.teamLaranja);
+                    return (
+                      <span className="text-[9px] font-black text-orange-700/80 dark:text-orange-400/80">
+                        ⭐ {m.totalRating} • ⚖️ {m.totalWeight}kg
+                      </span>
+                    );
+                  })()}
+                </div>
                 <div className="space-y-2">
                   {['Goleiro', 'Zagueiro', 'Lateral', 'Meio', 'Atacante'].map(position => {
                     const playersInPosition = draft.teamLaranja
@@ -715,12 +884,27 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
                       <div key={`laranja-${position}`} className="mb-2">
                         <span className="text-[8px] font-black uppercase tracking-widest text-orange-700/60 dark:text-orange-500/60 block mb-1">{position}s</span>
                         <ul className="text-xs font-bold text-gray-700 dark:text-gray-300 space-y-1">
-                          {playersInPosition.map((p, index) => (
-                            <li key={`laranja-${p!.userId}-${index}`} className="flex items-center justify-between bg-orange-100/50 dark:bg-orange-900/20 px-2 py-1.5 rounded-lg border border-orange-200/50 dark:border-orange-700/30">
-                              <span className="flex items-center gap-1.5">⚽ {p!.name}</span>
-                              <span className="text-[9px] px-1.5 py-0.5 bg-orange-200 dark:bg-orange-800 rounded font-black uppercase text-orange-800 dark:text-orange-200">{position.substring(0, 3)}</span>
-                            </li>
-                          ))}
+                          {playersInPosition.map((p, index) => {
+                            const isSelected = isSwapMode && swapSelection?.team === 'laranja' && swapSelection.name === p!.name;
+                            return (
+                              <li
+                                key={`laranja-${p!.userId}-${index}`}
+                                onClick={() => handleSwapPlayerClick('laranja', p!.name)}
+                                className={`flex items-center justify-between px-2 py-1.5 rounded-lg border transition-all ${
+                                  isSwapMode ? 'cursor-pointer hover:scale-[1.01]' : ''
+                                } ${
+                                  isSelected
+                                    ? 'bg-[#f16d22] text-white border-[#f16d22] ring-2 ring-[#f16d22]/40'
+                                    : 'bg-orange-100/50 dark:bg-orange-900/20 border-orange-200/50 dark:border-orange-700/30'
+                                }`}
+                              >
+                                <span className="flex items-center gap-1.5">⚽ {p!.name}</span>
+                                <span className={`text-[9px] px-1.5 py-0.5 rounded font-black uppercase ${isSelected ? 'bg-white/25 text-white' : 'bg-orange-200 dark:bg-orange-800 text-orange-800 dark:text-orange-200'}`}>
+                                  {position.substring(0, 3)}
+                                </span>
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     );
@@ -746,6 +930,14 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onJoin, onEdit, onDelete, 
             </div>
             <p className="text-[11px] text-[#f16d22]/80 mt-4 font-bold italic border-t border-[#f16d22]/10 pt-3">"{draft.justification}"</p>
           </div>
+        )}
+        {showPixModal && match.pixKey && (
+          <PixModal
+            pixKey={match.pixKey}
+            amount={match.pricePerPlayer}
+            matchTitle={match.title}
+            onClose={() => setShowPixModal(false)}
+          />
         )}
       </div>
     </div>
