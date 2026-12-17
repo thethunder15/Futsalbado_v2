@@ -6,7 +6,25 @@
 
 **Futsalbado** é uma aplicação web instalável (**PWA**) desenvolvida para organizar peladas de futebol e futsal entre amigos. Construída com **React 19**, **TypeScript**, **TailwindCSS**, **Vite**, **Google Gemini** e **Supabase** (PostgreSQL, Auth, Realtime e Edge Functions).
 
-🌐 **Produção:** https://app.futsalbado.com.br
+🌐 **Produção:** https://app.futsalbado.com.br  
+🏷️ **Versão Atual:** `v1.1.0`
+
+---
+
+## 📦 Histórico de Versões
+
+### `v1.1.0` — 16/12/2026
+- **Controle de Versionamento:** versão sincronizada automaticamente com `package.json`, exibida na tela de login e no rodapé da aplicação, com histórico em [`CHANGELOG.md`](./CHANGELOG.md).
+- **Supabase Storage para Avatares:** bucket público `avatars` com políticas RLS e coluna otimizada `avatar_url` no banco (upload de fotos compactadas no Storage sem sobrecarregar o banco com base64 legado).
+- **QR Code Pix + Copia e Cola com Valor Exato:** gerador oficial BR Code (EMV/CRC16) 100% local no navegador com modal de QR Code escaneável.
+- **Troca Rápida no Sorteio (Swap):** administradores podem trocar 2 jogadores entre Colete Amarelo e Colete Laranja com 1 toque, exibindo a soma de habilidade (`⭐`) e peso (`⚖️ kg`) de cada time em tempo real.
+- **Previsão Clima no Card:** exibição automática de temperatura e chance de chuva para a data e horário da pelada via Open-Meteo (gratuito).
+
+### `v1.0.0` — 16/12/2026
+- **Segurança & Autenticação:** remoção de `VITE_SUPABASE_SERVICE_ROLE_KEY` do frontend, publicação da Edge Function `admin-reset-password`, correção do login intermitente, normalização de telefone com `+55` e logout real no Supabase Auth.
+- **Convites via WhatsApp (`/#invite=...`):** auto-cadastro definitivo de convidados com confirmação automática na partida, selo `🎟️ Convidado`, atalho de admin para adicionar jogadores já cadastrados e limpeza de contas fantasma.
+- **Geolocalizador & WhatsApp:** busca de quadras com Gemini Maps + Nominatim, campo para colar link do Google Maps e link de GPS garantido na convocação do WhatsApp.
+- **Gestão da Pelada:** Chave Pix opcional, controle de pagamentos (`✓ Pago`), Lista de Espera automática, atualização em tempo real (Supabase Realtime), correção das avaliações pós-jogo, histórico completo com escalações, sorteio com `gemini-2.5-flash` + fallback local e PWA instalável.
 
 ---
 
